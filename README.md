@@ -1,29 +1,51 @@
+English | [Português](README.pt-BR.md)
+
 # Godrify
 
-Cliente de Spotify rápido e leve, feito em Rust com interface [Slint](https://slint.dev).
-Projeto pessoal e não oficial. Não é afiliado ao Spotify.
+A desktop client in Rust (Slint) that controls Spotify, with a look inspired by the official app.
 
-## Estado
+## State
 
-Esqueleto da janela (sidebar, conteúdo, barra do player). Ainda não toca nada.
+Works today:
 
-## Plano
+- Login (OAuth PKCE).
+- Liked Songs list (first 50).
+- Play a track, play/pause, next and previous.
+- "Now playing" bar.
 
-1. Esqueleto da UI em Slint. (feito)
-2. Prova de conceito: login, tocar uma faixa, medir o tempo de abertura contra o app oficial.
-3. Biblioteca, busca e barra do player funcionando.
-4. Polimento visual, tela por tela.
+In progress: playlists, search, queue, volume and seek.
 
-## Stack
+The UI is in English. A Portuguese translation is planned.
 
-- UI: Slint
-- Áudio: `librespot` (precisa de conta Premium)
-- API: `rspotify`
+## How it works
 
-## Rodar
+Audio plays in the official Spotify app, which must be open. The account must be Premium. Godrify controls playback through the Web API.
 
-```powershell
-cargo run --release
+We tried `librespot` to play audio directly in Godrify. Spotify blocks this with `error audio key` on this account.
+
+```mermaid
+flowchart LR
+    UI["Godrify UI (Slint)"] --> W["Worker thread"]
+    W --> API["Spotify Web API"]
+    API --> APP["Official Spotify app (plays the audio)"]
 ```
 
-Requer Rust e as ferramentas de build do Visual Studio no Windows.
+## How to run
+
+1. Create an app at https://developer.spotify.com/dashboard with the redirect URI `http://127.0.0.1:8888/callback`.
+2. Save the Client ID in `~/.config/godrify/spotify_client_id.txt`.
+3. Run:
+
+```sh
+cargo run
+```
+
+The first time, the app opens the login in your browser. The token is saved in `~/.config/godrify/token.json`.
+
+The app is in Spotify's development mode, so it accepts up to 5 users.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE). Slint is used under the GPL-3.0 license.
+
+> Note: this is an independent project, not related to Spotify. No Spotify asset or trademark is included.
