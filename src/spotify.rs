@@ -180,11 +180,33 @@ pub fn liked_page(sp: &AuthCodePkceSpotify, offset: u32) -> Result<(Vec<TrackRow
 }
 
 /// Uma pagina (50) de faixas de uma playlist + total.
+/// Se `/playlists/{id}/tracks` der 403 (o Spotify restringe playlists de terceiros), tenta `GET /playlists/{id}`.
 pub fn playlist_page(sp: &AuthCodePkceSpotify, id: &str, offset: u32) -> Result<(Vec<TrackRow>, u32), String> {
     let pid = PlaylistId::from_id(id).map_err(|e| e.to_string())?;
-    let page = sp.playlist_items_manual(pid, None, None, Some(50), Some(offset)).map_err(|e| e.to_string())?;
-    let rows = page.items.into_iter().filter_map(|p| p.item).filter_map(row_from_item).collect();
-    Ok((rows, page.total))
+    match sp.playlist_items_manual(pid.clone(), None, None, Some(50), Some(offset)) {
+        Ok(page) => {
+            let rows = page.items.into_iter().filter_map(|p| p.item).filter_map(row_from_item).collect();
+            Ok((rows, page.total))
+        }
+        Err(e) if e.to_string().contains("403") => playlist_fallback(sp, pid),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// So a primeira pagina embutida na playlist; total = o que veio, para o carregador parar.
+fn playlist_fallback(sp: &AuthCodePkceSpotify, pid: PlaylistId<'_>) -> Result<(Vec<TrackRow>, u32), String> {
+    const DENIED: &str = "Spotify doesn't let apps read the songs of playlists you don't own or collaborate on";
+    // rspotify entra em panico quando a resposta vem sem itens (playlist de terceiros): trata como negado.
+    let full = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sp.playlist(pid, None, None)))
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(|| DENIED.to_owned())?;
+    let rows: Vec<TrackRow> = full.items.items.into_iter().filter_map(|p| p.item).filter_map(row_from_item).collect();
+    if rows.is_empty() {
+        return Err(DENIED.to_owned());
+    }
+    let total = rows.len() as u32;
+    Ok((rows, total))
 }
 
 /// Uma pagina (50) das playlists do usuario + total.
