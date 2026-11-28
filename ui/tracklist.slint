@@ -28,7 +28,8 @@ component TrackRow inherits Rectangle {
             if !root.playing && !area.has-hover : Text { text: root.index; color: Theme.subdued; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
         }
         Rectangle {
-            horizontal-stretch: 6;
+            horizontal-stretch: 4;
+            preferred-width: 0px;
             min-width: 0px;
             HorizontalLayout {
                 spacing: 12px;
@@ -50,17 +51,18 @@ component TrackRow inherits Rectangle {
             }
         }
         if root.show-album : Rectangle {
-            horizontal-stretch: 4;
+            horizontal-stretch: 3;
+            preferred-width: 0px;
             min-width: 0px;
             Text { width: parent.width; height: parent.height; text: root.track.album; color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
         }
         if root.show-date : Rectangle {
-            horizontal-stretch: 3;
+            horizontal-stretch: 2;
+            preferred-width: 0px;
             min-width: 0px;
         }
         Rectangle {
-            horizontal-stretch: 1;
-            min-width: 120px;
+            width: 120px;
             if root.track.liked || area.has-hover : Icon {
                 d: Shapes.heart;
                 size: 16px;
@@ -86,23 +88,25 @@ component HeaderRow inherits Rectangle {
         spacing: 16px;
         Text { width: 16px; text: "#"; color: Theme.subdued; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
         Rectangle {
-            horizontal-stretch: 6;
+            horizontal-stretch: 4;
+            preferred-width: 0px;
             min-width: 0px;
             Text { width: parent.width; height: parent.height; text: @tr("Title"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
         }
         if root.show-album : Rectangle {
-            horizontal-stretch: 4;
+            horizontal-stretch: 3;
+            preferred-width: 0px;
             min-width: 0px;
             Text { width: parent.width; height: parent.height; text: @tr("Album"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
         }
         if root.show-date : Rectangle {
-            horizontal-stretch: 3;
+            horizontal-stretch: 2;
+            preferred-width: 0px;
             min-width: 0px;
             Text { width: parent.width; height: parent.height; text: @tr("Date added"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
         }
         Rectangle {
-            horizontal-stretch: 1;
-            min-width: 120px;
+            width: 120px;
             Icon { d: Shapes.clock; size: 16px; x: parent.width - 16px; y: (parent.height - 16px) / 2; fill: transparent; stroke: Theme.subdued; stroke-width: 1.5px; }
         }
     }
@@ -133,6 +137,15 @@ export component TrackList inherits Panel {
     callback play-track(string);
     callback play-all();
     property <int> selected-index: -1;
+
+    // Como o Spotify: reduz a fonte (96/72/48/32) ate o titulo caber, so entao corta.
+    pure function title-size(t: string, avail: length) -> length {
+        // ~0.6 em de largura media por caractere em peso 800
+        if (t.character-count * 96px * 0.6 <= avail) { return 96px; }
+        if (t.character-count * 72px * 0.6 <= avail) { return 72px; }
+        if (t.character-count * 48px * 0.6 <= avail) { return 48px; }
+        return 32px;
+    }
 
     Flickable {
         content-height: content.preferred-height;
@@ -173,7 +186,7 @@ export component TrackList inherits Panel {
                         Text {
                             text: root.title;
                             color: Theme.text;
-                            font-size: Math.clamp(root.width / 10, 72px, 96px);
+                            font-size: root.title-size(root.title, root.width - 304px);
                             font-weight: 800;
                             overflow: elide;
                         }
