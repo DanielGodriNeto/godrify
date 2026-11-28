@@ -2,7 +2,10 @@
 //! O audio toca no app oficial (o librespot foi bloqueado pelo Spotify); aqui so controlamos.
 use rspotify::{
     AuthCodePkceSpotify, Config, Credentials, OAuth,
-    model::{PlayableId, PlayableItem, SearchResult, SearchType, TrackId},
+    model::{
+        FullTrack, Image, LibraryId, Offset, PlayContextId, PlayableId, PlayableItem, PlaylistId, RepeatState, SearchResult,
+        SearchType, TrackId,
+    },
     prelude::*,
     scopes,
 };
@@ -14,16 +17,32 @@ use std::{
 
 const REDIRECT: &str = "http://127.0.0.1:8888/callback";
 
+#[derive(Default)]
 pub struct TrackRow {
     pub title: String,
     pub artist: String,
     pub uri: String,
+    pub album: String,
+    pub duration_ms: u64,
+    pub cover_url: String,
+}
+
+pub struct PlaylistRow {
+    pub id: String,
+    pub name: String,
+    pub owner: String,
+    pub cover_url: String,
+    pub total: u32,
 }
 
 pub struct Now {
-    pub title: String,
-    pub artist: String,
+    pub row: TrackRow,
     pub playing: bool,
+    pub position_ms: i64,
+    pub shuffle: bool,
+    /// 0 = off, 1 = context, 2 = track
+    pub repeat: i32,
+    pub volume: Option<f32>,
 }
 
 fn config_dir() -> PathBuf {
@@ -37,6 +56,7 @@ fn client_id() -> Result<String, String> {
 }
 
 /// Cria o cliente; usa o token salvo ou faz o login no navegador (uma vez).
+/// Se o token salvo nao tem todos os scopes, o rspotify o descarta e cai no login.
 pub fn login() -> Result<AuthCodePkceSpotify, String> {
     let creds = Credentials::new_pkce(&client_id()?);
     let oauth = OAuth {
@@ -46,7 +66,9 @@ pub fn login() -> Result<AuthCodePkceSpotify, String> {
             "user-modify-playback-state",
             "user-read-currently-playing",
             "user-library-read",
-            "playlist-read-private"
+            "user-library-modify",
+            "playlist-read-private",
+            "playlist-read-collaborative"
         ),
         ..Default::default()
     };
@@ -99,23 +121,87 @@ fn wait_for_code() -> Result<String, String> {
     }
 }
 
-/// Musicas curtidas (primeiras 50).
-pub fn liked_tracks(sp: &AuthCodePkceSpotify) -> Result<Vec<TrackRow>, String> {
-    let page = sp
-        .current_user_saved_tracks_manual(None, Some(50), Some(0))
-        .map_err(|e| e.to_string())?;
-    Ok(page
+/// Menor imagem com largura >= 64px (senao a primeira).
+fn pick_cover(images: impl Iterator<Item = (String, u32)>) -> String {
+    let all: Vec<_> = images.collect();
+    all.iter()
+        .filter(|(_, w)| *w >= 64)
+        .min_by_key(|(_, w)| *w)
+        .or(all.first())
+        .map(|(u, _)| u.clone())
+        .unwrap_or_default()
+}
+
+fn cover_of(images: &[Image]) -> String {
+    pick_cover(images.iter().map(|i| (i.url.clone(), i.width.unwrap_or(0))))
+}
+
+fn row_from_track(t: FullTrack) -> Option<TrackRow> {
+    Some(TrackRow {
+        title: t.name,
+        artist: t.artists.first()?.name.clone(),
+        uri: t.id?.uri(),
+        album: t.album.name,
+        duration_ms: t.duration.num_milliseconds().max(0) as u64,
+        cover_url: cover_of(&t.album.images),
+    })
+}
+
+/// Spotify dropped fields rspotify expects, so items often arrive as raw JSON.
+fn row_from_json(v: &serde_json::Value) -> Option<TrackRow> {
+    let images = v["album"]["images"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| Some((i["url"].as_str()?.to_owned(), i["width"].as_u64().unwrap_or(0) as u32)));
+    Some(TrackRow {
+        title: v["name"].as_str()?.to_owned(),
+        artist: v["artists"][0]["name"].as_str().or_else(|| v["show"]["name"].as_str()).unwrap_or_default().to_owned(),
+        uri: v["uri"].as_str().unwrap_or_default().to_owned(),
+        album: v["album"]["name"].as_str().unwrap_or_default().to_owned(),
+        duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
+        cover_url: pick_cover(images),
+    })
+}
+
+fn row_from_item(item: PlayableItem) -> Option<TrackRow> {
+    match item {
+        PlayableItem::Track(t) => row_from_track(t),
+        PlayableItem::Episode(e) => Some(TrackRow { title: e.name, ..Default::default() }),
+        PlayableItem::Unknown(v) => row_from_json(&v),
+    }
+}
+
+/// Uma pagina (50) de musicas curtidas + total.
+pub fn liked_page(sp: &AuthCodePkceSpotify, offset: u32) -> Result<(Vec<TrackRow>, u32), String> {
+    let page = sp.current_user_saved_tracks_manual(None, Some(50), Some(offset)).map_err(|e| e.to_string())?;
+    let rows = page.items.into_iter().filter_map(|s| row_from_track(s.track)).collect();
+    Ok((rows, page.total))
+}
+
+/// Uma pagina (50) de faixas de uma playlist + total.
+pub fn playlist_page(sp: &AuthCodePkceSpotify, id: &str, offset: u32) -> Result<(Vec<TrackRow>, u32), String> {
+    let pid = PlaylistId::from_id(id).map_err(|e| e.to_string())?;
+    let page = sp.playlist_items_manual(pid, None, None, Some(50), Some(offset)).map_err(|e| e.to_string())?;
+    let rows = page.items.into_iter().filter_map(|p| p.item).filter_map(row_from_item).collect();
+    Ok((rows, page.total))
+}
+
+/// Uma pagina (50) das playlists do usuario + total.
+pub fn playlists_page(sp: &AuthCodePkceSpotify, offset: u32) -> Result<(Vec<PlaylistRow>, u32), String> {
+    let page = sp.current_user_playlists_manual(Some(50), Some(offset)).map_err(|e| e.to_string())?;
+    let rows = page
         .items
         .into_iter()
-        .filter_map(|s| {
-            let t = s.track;
-            Some(TrackRow {
-                title: t.name,
-                artist: t.artists.first()?.name.clone(),
-                uri: t.id?.uri(),
-            })
+        .map(|p| PlaylistRow {
+            id: p.id.id().to_owned(),
+            name: p.name,
+            owner: p.owner.display_name.unwrap_or_else(|| p.owner.id.id().to_owned()),
+            cover_url: cover_of(&p.images),
+            total: p.items.total,
         })
-        .collect())
+        .collect();
+    Ok((rows, page.total))
 }
 
 /// Busca de musicas (10 primeiras: o Spotify limitou o maximo em 10 e limit maior da 400).
@@ -124,13 +210,7 @@ pub fn search(sp: &AuthCodePkceSpotify, query: &str) -> Result<Vec<TrackRow>, St
         .search(query, SearchType::Track, None, None, Some(10), Some(0))
         .map_err(|e| e.to_string())?;
     let SearchResult::Tracks(page) = res else { return Ok(Vec::new()) };
-    Ok(page
-        .items
-        .into_iter()
-        .filter_map(|t| {
-            Some(TrackRow { title: t.name, artist: t.artists.first()?.name.clone(), uri: t.id?.uri() })
-        })
-        .collect())
+    Ok(page.items.into_iter().filter_map(row_from_track).collect())
 }
 
 /// Dispositivo do app oficial: o ativo, senao o primeiro computador.
@@ -143,11 +223,27 @@ fn device_id(sp: &AuthCodePkceSpotify) -> Option<String> {
         .and_then(|d| d.id.clone())
 }
 
-pub fn play_track(sp: &AuthCodePkceSpotify, uri: &str) -> Result<(), String> {
-    let id = TrackId::from_uri(uri).map_err(|e| e.to_string())?;
+fn track_id(uri: &str) -> Result<PlayableId<'static>, String> {
+    Ok(PlayableId::Track(TrackId::from_uri(uri).map_err(|e| e.to_string())?.into_static()))
+}
+
+/// Toca uma lista de URIs (max 100) comecando em `start`.
+pub fn play_uris(sp: &AuthCodePkceSpotify, uris: &[String], start: &str) -> Result<(), String> {
+    let ids = uris.iter().map(|u| track_id(u)).collect::<Result<Vec<_>, _>>()?;
     let dev = device_id(sp).ok_or("Open the Spotify app first")?;
-    sp.start_uris_playback([PlayableId::Track(id)], Some(&dev), None, None)
-        .map_err(|e| e.to_string())
+    sp.start_uris_playback(ids, Some(&dev), Some(Offset::Uri(start.to_owned())), None).map_err(|e| e.to_string())
+}
+
+/// Toca uma playlist (opcionalmente a partir de uma faixa).
+pub fn play_playlist(sp: &AuthCodePkceSpotify, id: &str, start: Option<&str>) -> Result<(), String> {
+    let pid = PlaylistId::from_id(id).map_err(|e| e.to_string())?.into_static();
+    let dev = device_id(sp).ok_or("Open the Spotify app first")?;
+    let offset = start.map(|u| Offset::Uri(u.to_owned()));
+    sp.start_context_playback(PlayContextId::Playlist(pid), Some(&dev), offset, None).map_err(|e| e.to_string())
+}
+
+pub fn play_track(sp: &AuthCodePkceSpotify, uri: &str) -> Result<(), String> {
+    play_uris(sp, &[uri.to_owned()], uri)
 }
 
 pub fn toggle(sp: &AuthCodePkceSpotify, playing: bool) -> Result<(), String> {
@@ -162,17 +258,52 @@ pub fn skip(sp: &AuthCodePkceSpotify, forward: bool) -> Result<(), String> {
     r.map_err(|e| e.to_string())
 }
 
+pub fn seek(sp: &AuthCodePkceSpotify, ms: i64) -> Result<(), String> {
+    sp.seek_track(chrono::Duration::milliseconds(ms), None).map_err(|e| e.to_string())
+}
+
+pub fn set_volume(sp: &AuthCodePkceSpotify, pct: u8) -> Result<(), String> {
+    sp.volume(pct.min(100), None).map_err(|e| e.to_string())
+}
+
+pub fn set_shuffle(sp: &AuthCodePkceSpotify, on: bool) -> Result<(), String> {
+    sp.shuffle(on, None).map_err(|e| e.to_string())
+}
+
+pub fn set_repeat(sp: &AuthCodePkceSpotify, mode: i32) -> Result<(), String> {
+    let state = match mode {
+        1 => RepeatState::Context,
+        2 => RepeatState::Track,
+        _ => RepeatState::Off,
+    };
+    sp.repeat(state, None).map_err(|e| e.to_string())
+}
+
+pub fn set_liked(sp: &AuthCodePkceSpotify, uri: &str, like: bool) -> Result<(), String> {
+    let id = TrackId::from_uri(uri).map_err(|e| e.to_string())?;
+    let id = LibraryId::Track(id);
+    let r = if like { sp.library_add([id]) } else { sp.library_remove([id]) };
+    r.map_err(|e| e.to_string())
+}
+
+pub fn is_liked(sp: &AuthCodePkceSpotify, uri: &str) -> Option<bool> {
+    let id = TrackId::from_uri(uri).ok()?;
+    sp.library_contains([LibraryId::Track(id)]).ok()?.first().copied()
+}
+
 pub fn now_playing(sp: &AuthCodePkceSpotify) -> Option<Now> {
     let ctx = sp.current_playback(None, None::<Vec<_>>).ok()??;
-    let (title, artist) = match ctx.item? {
-        PlayableItem::Track(t) => (t.name, t.artists.first().map(|a| a.name.clone()).unwrap_or_default()),
-        PlayableItem::Episode(e) => (e.name, String::new()),
-        // Spotify dropped fields rspotify expects, so items often arrive as raw JSON.
-        PlayableItem::Unknown(v) => {
-            let name = v["name"].as_str()?.to_owned();
-            let artist = v["artists"][0]["name"].as_str().or_else(|| v["show"]["name"].as_str());
-            (name, artist.unwrap_or_default().to_owned())
-        }
-    };
-    Some(Now { title, artist, playing: ctx.is_playing })
+    let row = row_from_item(ctx.item?)?;
+    Some(Now {
+        row,
+        playing: ctx.is_playing,
+        position_ms: ctx.progress.map_or(0, |d| d.num_milliseconds()),
+        shuffle: ctx.shuffle_state,
+        repeat: match ctx.repeat_state {
+            RepeatState::Off => 0,
+            RepeatState::Context => 1,
+            RepeatState::Track => 2,
+        },
+        volume: ctx.device.volume_percent.map(|v| v as f32 / 100.0),
+    })
 }

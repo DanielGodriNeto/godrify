@@ -1,0 +1,124 @@
+import { Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+import { TrackItem } from "tracklist.slint";
+
+component QueueRow inherits Rectangle {
+    in property <TrackItem> track;
+    in property <bool> playing;
+    callback clicked;
+    height: 56px;
+    border-radius: Theme.radius-base;
+    background: area.has-hover ? Theme.highlight : transparent;
+    area := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: Theme.spacing-tighter-2;
+        padding-right: Theme.spacing-tighter-2;
+        spacing: Theme.spacing-tighter;
+        Rectangle {
+            width: 48px;
+            height: 48px;
+            y: (root.height - 48px) / 2;
+            border-radius: Theme.radius-base;
+            background: Theme.elevated;
+            clip: true;
+            Image { source: root.track.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.track.title;
+                color: root.playing ? Theme.accent : Theme.text;
+                font-size: Theme.font-body;
+                overflow: elide;
+            }
+            Text {
+                text: root.track.artist;
+                color: Theme.subdued;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component RightPanel inherits Rectangle {
+    in property <TrackItem> now;
+    in property <[TrackItem]> queue;
+    in property <string> playing-uri;
+    callback close();
+    callback play-track(string);
+
+    width: 320px;
+    background: Theme.elevated;
+    border-radius: Theme.radius;
+    clip: true;
+
+    VerticalLayout {
+        padding: Theme.spacing-base;
+        spacing: Theme.spacing-tighter-2;
+
+        HorizontalLayout {
+            height: 32px;
+            Text {
+                text: @tr("Queue");
+                color: Theme.text;
+                font-size: Theme.font-large;
+                font-weight: Theme.font-weight-bold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: Theme.radius-full;
+                background: close-area.has-hover ? Theme.highlight : transparent;
+                close-area := TouchArea { clicked => { root.close(); } }
+                Icon {
+                    d: "M 3 3 L 13 13 M 13 3 L 3 13";
+                    size: 16px;
+                    x: (parent.width - 16px) / 2;
+                    y: (parent.height - 16px) / 2;
+                    fill: transparent;
+                    stroke: Theme.text;
+                    stroke-width: 2px;
+                }
+            }
+        }
+
+        Text {
+            text: @tr("Now playing");
+            color: Theme.subdued;
+            font-size: Theme.font-small;
+            font-weight: Theme.font-weight-bold;
+        }
+        if root.now.uri != "" : QueueRow {
+            track: root.now;
+            playing: root.now.uri == root.playing-uri;
+            clicked => { root.play-track(root.now.uri); }
+        }
+
+        Text {
+            text: @tr("Next up");
+            color: Theme.subdued;
+            font-size: Theme.font-small;
+            font-weight: Theme.font-weight-bold;
+        }
+        if root.queue.length == 0 : Text {
+            text: @tr("Your queue is empty");
+            color: Theme.subdued;
+            font-size: Theme.font-small;
+        }
+        Flickable {
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                width: root.width - Theme.spacing-base * 2;
+                alignment: start;
+                for t in root.queue : QueueRow {
+                    track: t;
+                    playing: t.uri == root.playing-uri;
+                    clicked => { root.play-track(t.uri); }
+                }
+            }
+        }
+    }
+}

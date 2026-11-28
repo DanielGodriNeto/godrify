@@ -14,6 +14,15 @@ export component App inherits Window {
     in-out property <string> now-title;
     in-out property <string> now-artist;
     in-out property <bool> playing;
+    in-out property <int> position-ms;
+    in-out property <int> duration-ms;
+    in-out property <bool> shuffle;
+    in-out property <int> repeat-mode;
+    in-out property <float> volume;
+    in-out property <bool> now-liked;
+    in-out property <image> now-cover;
+    in-out property <string> now-cover-url;
+    in-out property <string> playing-uri;
     in-out property <[TrackItem]> search-results;
     in-out property <string> search-status;
     in-out property <string> search-query;
@@ -23,6 +32,11 @@ export component App inherits Window {
     callback toggle();
     callback next();
     callback previous();
+    callback seek(int);
+    callback set-volume(float);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-like();
 
     title: "Godrify";
     preferred-width: 1100px;
@@ -72,7 +86,19 @@ export component App inherits Window {
             playing: root.playing;
             toggle => { root.toggle(); }
             next => { root.next(); }
+            position-ms: root.position-ms;
+            duration-ms: root.duration-ms;
+            shuffle: root.shuffle;
+            repeat-mode: root.repeat-mode;
+            volume: root.volume;
+            liked: root.now-liked;
+            cover: root.now-cover;
             previous => { root.previous(); }
+            seek(ms) => { root.seek(ms); }
+            set-volume(v) => { root.set-volume(v); }
+            toggle-shuffle => { root.toggle-shuffle(); }
+            cycle-repeat => { root.cycle-repeat(); }
+            toggle-like => { root.toggle-like(); }
         }
     }
 }

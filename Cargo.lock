@@ -1718,10 +1718,14 @@ dependencies = [
 name = "godrify"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "dirs",
+ "image",
  "rspotify",
+ "serde_json",
  "slint",
  "slint-build",
+ "ureq",
 ]
 
 [[package]]
@@ -5027,6 +5031,7 @@ dependencies = [
  "base64 0.22.1",
  "cookie",
  "cookie_store",
+ "flate2",
  "log",
  "once_cell",
  "rustls",
