@@ -1,0 +1,225 @@
+import { Theme } from "theme.slint";
+import { Icon, Shapes } from "icons.slint";
+
+export struct CardItem { id: string, kind: string, title: string, subtitle: string, cover: image, cover-url: string }
+export struct Shelf { title: string, items: [CardItem] }
+
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    height: 32px;
+    width: chip-text.preferred-width + 24px;
+    border-radius: Theme.radius-full;
+    background: root.selected ? #ffffff : #ffffff12;
+    chip-text := Text {
+        text: root.label;
+        color: root.selected ? #000000 : Theme.text;
+        font-size: Theme.font-small;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component ShortcutTile inherits Rectangle {
+    in property <CardItem> item;
+    callback activated();
+    callback played();
+    height: 64px;
+    border-radius: Theme.radius-base;
+    background: tile-area.has-hover ? #ffffff33 : #ffffff1a;
+    clip: true;
+    animate background { duration: Theme.duration-long; }
+    tile-area := TouchArea { clicked => { root.activated(); } }
+    HorizontalLayout {
+        spacing: Theme.spacing-tighter;
+        padding-right: Theme.spacing-tighter;
+        Rectangle {
+            width: 64px;
+            background: root.item.kind == "liked" ? @linear-gradient(135deg, #450af5 0%, #c4efd9 100%) : Theme.elevated;
+            clip: true;
+            Image { source: root.item.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+            if root.item.kind == "liked" : Icon {
+                d: Shapes.heart;
+                size: 24px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                fill: #ffffff;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.item.title;
+            color: Theme.text;
+            font-size: Theme.font-body;
+            font-weight: Theme.font-weight-bold;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+    play-button := Rectangle {
+        x: root.width - 52px;
+        y: (root.height - 40px) / 2;
+        width: 40px;
+        height: 40px;
+        border-radius: Theme.radius-full;
+        background: Theme.accent;
+        opacity: tile-area.has-hover || play-area.has-hover ? 1 : 0;
+        animate opacity { duration: Theme.duration-medium; }
+        Icon {
+            d: Shapes.play;
+            size: 16px;
+            x: (parent.width - 16px) / 2;
+            y: (parent.height - 16px) / 2;
+            fill: #000000;
+        }
+        play-area := TouchArea { clicked => { root.played(); } }
+    }
+}
+
+component ShelfCard inherits Rectangle {
+    in property <CardItem> item;
+    callback activated();
+    width: 180px;
+    height: 256px;
+    border-radius: Theme.radius-lg;
+    background: card-area.has-hover ? Theme.highlight : transparent;
+    card-area := TouchArea { clicked => { root.activated(); } }
+    VerticalLayout {
+        padding: Theme.spacing-tighter;
+        spacing: Theme.spacing-tighter-2;
+        Rectangle {
+            height: 156px;
+            border-radius: root.item.kind == "artist" ? Theme.radius-full : 6px;
+            background: Theme.elevated;
+            clip: true;
+            Image { source: root.item.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+        }
+        Text {
+            text: root.item.title;
+            color: Theme.text;
+            font-size: Theme.font-body;
+            font-weight: Theme.font-weight-bold;
+            overflow: elide;
+        }
+        Text {
+            text: root.item.subtitle;
+            color: Theme.subdued;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+            overflow: elide;
+            height: 40px;
+            vertical-alignment: top;
+        }
+    }
+}
+
+component ShelfSection inherits VerticalLayout {
+    in property <Shelf> shelf;
+    callback item-open(string, string);
+    callback item-play(string, string);
+    spacing: Theme.spacing-tighter;
+    HorizontalLayout {
+        height: 32px;
+        spacing: Theme.gap;
+        Text {
+            text: root.shelf.title;
+            color: Theme.text;
+            font-size: Theme.font-title-small;
+            font-weight: Theme.font-weight-bold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Rectangle {
+            width: see-all-text.preferred-width;
+            see-all-text := Text {
+                text: @tr("Show all");
+                color: see-all.has-hover ? Theme.text : Theme.subdued;
+                font-size: Theme.font-small;
+                font-weight: Theme.font-weight-bold;
+                vertical-alignment: center;
+            }
+            see-all := TouchArea { }
+        }
+    }
+    Flickable {
+        height: 256px;
+        content-width: cards.preferred-width;
+        cards := HorizontalLayout {
+            height: 256px;
+            spacing: Theme.spacing-base;
+            alignment: start;
+            for item in root.shelf.items : ShelfCard {
+                item: item;
+                activated => { root.item-open(item.id, item.kind); }
+            }
+        }
+    }
+}
+
+export component HomeView inherits Rectangle {
+    in property <string> greeting;
+    in property <[CardItem]> shortcuts;
+    in property <[Shelf]> shelves;
+    callback open(string, string);
+    callback play(string, string);
+
+    background: Theme.panel;
+    clip: true;
+
+    property <int> shortcut-cols: root.width >= 900px ? 4 : (root.width >= 640px ? 3 : 2);
+
+    Flickable {
+        width: root.width;
+        height: root.height;
+        content-height: page.preferred-height;
+        page := VerticalLayout {
+            width: root.width;
+            Rectangle {
+                height: 200px;
+                background: @linear-gradient(180deg, #2e5e4e 0%, #121212 100%);
+                Text {
+                    x: 40px;
+                    y: 136px;
+                    text: root.greeting;
+                    color: Theme.text;
+                    font-size: Theme.font-title;
+                    font-weight: Theme.font-weight-bold;
+                }
+            }
+            HorizontalLayout {
+                height: 48px;
+                padding-left: 40px;
+                spacing: Theme.gap;
+                alignment: start;
+                Chip { label: @tr("All"); selected: true; }
+                Chip { label: @tr("Music"); selected: false; }
+                Chip { label: @tr("Podcasts"); selected: false; }
+            }
+            VerticalLayout {
+                padding-left: 40px;
+                padding-right: 40px;
+                padding-bottom: Theme.spacing-looser-2;
+                spacing: Theme.spacing-looser-2;
+                Rectangle {
+                    property <length> tile-width: (self.width - (root.shortcut-cols - 1) * Theme.gap) / root.shortcut-cols;
+                    height: root.shortcuts.length == 0 ? 0px : Math.ceil(root.shortcuts.length / root.shortcut-cols) * 72px - Theme.gap;
+                    for item[i] in root.shortcuts : ShortcutTile {
+                        x: (i - Math.floor(i / root.shortcut-cols) * root.shortcut-cols) * (parent.tile-width + Theme.gap);
+                        y: Math.floor(i / root.shortcut-cols) * 72px;
+                        width: parent.tile-width;
+                        item: item;
+                        activated => { root.open(item.id, item.kind); }
+                        played => { root.play(item.id, item.kind); }
+                    }
+                }
+                for shelf in root.shelves : ShelfSection {
+                    shelf: shelf;
+                    item-open(id, kind) => { root.open(id, kind); }
+                    item-play(id, kind) => { root.play(id, kind); }
+                }
+            }
+        }
+    }
+}

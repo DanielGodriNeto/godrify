@@ -35,6 +35,12 @@ pub struct PlaylistRow {
     pub total: u32,
 }
 
+pub struct ArtistRow {
+    pub id: String,
+    pub name: String,
+    pub cover_url: String,
+}
+
 pub struct Now {
     pub row: TrackRow,
     pub playing: bool,
@@ -68,7 +74,9 @@ pub fn login() -> Result<AuthCodePkceSpotify, String> {
             "user-library-read",
             "user-library-modify",
             "playlist-read-private",
-            "playlist-read-collaborative"
+            "playlist-read-collaborative",
+            "user-read-recently-played",
+            "user-top-read"
         ),
         ..Default::default()
     };
@@ -334,4 +342,49 @@ pub fn now_playing(sp: &AuthCodePkceSpotify) -> Option<Now> {
         },
         volume: ctx.device.volume_percent.map(|v| v as f32 / 100.0),
     })
+}
+
+/// GET cru da Web API como JSON (os modelos do rspotify quebram quando o Spotify tira campos).
+fn get_json(sp: &AuthCodePkceSpotify, path: &str, limit: &str) -> Result<serde_json::Value, String> {
+    let params = std::collections::HashMap::from([("limit", limit)]);
+    let body = sp.api_get(path, &params).map_err(|e| e.to_string())?;
+    serde_json::from_str(&body).map_err(|e| e.to_string())
+}
+
+/// Total de musicas curtidas (independe da lista aberta).
+pub fn liked_total(sp: &AuthCodePkceSpotify) -> Result<u32, String> {
+    let page = sp.current_user_saved_tracks_manual(None, Some(1), Some(0)).map_err(|e| e.to_string())?;
+    Ok(page.total)
+}
+
+/// Ultimas faixas ouvidas, sem repetir a mesma faixa.
+pub fn recently_played(sp: &AuthCodePkceSpotify) -> Result<Vec<TrackRow>, String> {
+    let v = get_json(sp, "me/player/recently-played", "20")?;
+    let mut rows: Vec<TrackRow> = Vec::new();
+    for item in v["items"].as_array().into_iter().flatten() {
+        let Some(row) = row_from_json(&item["track"]) else { continue };
+        if !row.uri.is_empty() && !rows.iter().any(|r| r.uri == row.uri) {
+            rows.push(row);
+        }
+    }
+    Ok(rows)
+}
+
+/// Artistas mais ouvidos do usuario.
+pub fn top_artists(sp: &AuthCodePkceSpotify) -> Result<Vec<ArtistRow>, String> {
+    let v = get_json(sp, "me/top/artists", "20")?;
+    let rows = v["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let images = a["images"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|i| Some((i["url"].as_str()?.to_owned(), i["width"].as_u64().unwrap_or(0) as u32)));
+            Some(ArtistRow { id: a["id"].as_str()?.to_owned(), name: a["name"].as_str()?.to_owned(), cover_url: pick_cover(images) })
+        })
+        .collect();
+    Ok(rows)
 }

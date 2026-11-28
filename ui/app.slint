@@ -6,8 +6,9 @@ import { PlayerBar } from "playerbar.slint";
 import { TopBar } from "topbar.slint";
 import { SearchView } from "search.slint";
 import { RightPanel } from "rightpanel.slint";
+import { HomeView, CardItem, Shelf } from "home.slint";
 
-export { TrackItem, PlaylistItem }
+export { TrackItem, PlaylistItem, CardItem, Shelf }
 
 export component App inherits Window {
     in-out property <[TrackItem]> tracks;
@@ -37,7 +38,11 @@ export component App inherits Window {
     in-out property <string> search-query;
     in-out property <[TrackItem]> queue;
     in-out property <bool> queue-open;
-    in-out property <string> view: "library";
+    in-out property <string> view: "home";
+    in-out property <string> greeting;
+    in-out property <[CardItem]> shortcuts;
+    in-out property <[Shelf]> shelves;
+    callback play-playlist(string);
     callback play-track(string);
     callback play-from-list(string);
     callback play-all();
@@ -103,10 +108,33 @@ export component App inherits Window {
                 topbar := TopBar {
                     query <=> root.search-query;
                     search(q) => {
-                        root.view = q == "" ? "library" : "search";
+                        root.view = q == "" ? "home" : "search";
                         root.search(q);
                     }
-                    home => { root.view = "library"; }
+                    home => { root.view = "home"; }
+                }
+                if root.view == "home" : HomeView {
+                    greeting: root.greeting;
+                    shortcuts: root.shortcuts;
+                    shelves: root.shelves;
+                    open(id, kind) => {
+                        if (kind == "track") {
+                            root.play-track(id);
+                        } else if (kind == "playlist" || kind == "liked") {
+                            root.selected-id = id;
+                            root.view = "library";
+                            root.select-source(id);
+                        }
+                    }
+                    play(id, kind) => {
+                        if (kind == "playlist") { root.play-playlist(id); }
+                        else if (kind == "track") { root.play-track(id); }
+                        else if (kind == "liked") {
+                            root.selected-id = id;
+                            root.view = "library";
+                            root.select-source(id);
+                        }
+                    }
                 }
                 if root.view == "library" : TrackList {
                     tracks: root.tracks;

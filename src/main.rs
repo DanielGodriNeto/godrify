@@ -5,8 +5,8 @@ mod spotify;
 use covers::Covers;
 use slint::{Image, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::{
-    cell::Cell,
-    collections::HashSet,
+    cell::{Cell, RefCell},
+    collections::{HashMap, HashSet},
     rc::Rc,
     sync::{
         Arc,
@@ -41,10 +41,67 @@ static LOAD_GEN: AtomicU64 = AtomicU64::new(1);
 /// Maximo de URIs por chamada de play da Web API.
 const MAX_URIS: usize = 100;
 
+/// Itens que carregam uma capa baixada depois (url -> imagem).
+trait Covered: Clone + 'static {
+    fn cover_url(&self) -> &str;
+    fn set_cover(&mut self, img: Image);
+}
+macro_rules! covered {
+    ($($t:ty),*) => {$(
+        impl Covered for $t {
+            fn cover_url(&self) -> &str { self.cover_url.as_str() }
+            fn set_cover(&mut self, img: Image) { self.cover = img; }
+        }
+    )*};
+}
+covered!(TrackItem, PlaylistItem, CardItem);
+
+/// Modelo + indice url -> linhas, para cada capa que chega tocar so as linhas dela.
+struct Indexed<T: Covered> {
+    model: Rc<VecModel<T>>,
+    rows: RefCell<HashMap<String, Vec<usize>>>,
+}
+impl<T: Covered> Default for Indexed<T> {
+    fn default() -> Self {
+        Self { model: Rc::default(), rows: RefCell::default() }
+    }
+}
+impl<T: Covered> Indexed<T> {
+    fn index(&self, base: usize, items: &[T]) {
+        let mut rows = self.rows.borrow_mut();
+        for (i, it) in items.iter().enumerate().filter(|(_, it)| !it.cover_url().is_empty()) {
+            rows.entry(it.cover_url().to_owned()).or_default().push(base + i);
+        }
+    }
+    fn extend(&self, items: Vec<T>) {
+        self.index(self.model.row_count(), &items);
+        self.model.extend(items);
+    }
+    fn reset(&self, items: Vec<T>) {
+        self.rows.borrow_mut().clear();
+        self.index(0, &items);
+        self.model.set_vec(items);
+    }
+    fn apply(&self, url: &str, img: &Image) {
+        let rows = self.rows.borrow();
+        for &i in rows.get(url).into_iter().flatten() {
+            if let Some(mut row) = self.model.row_data(i) {
+                row.set_cover(img.clone());
+                self.model.set_row_data(i, row);
+            }
+        }
+    }
+}
+
 thread_local! {
-    static TRACKS: Rc<VecModel<TrackItem>> = Rc::default();
-    static QUEUE: Rc<VecModel<TrackItem>> = Rc::default();
-    static PLAYLISTS: Rc<VecModel<PlaylistItem>> = Rc::default();
+    static TRACKS: Indexed<TrackItem> = Indexed::default();
+    static QUEUE: Indexed<TrackItem> = Indexed::default();
+    static PLAYLISTS: Indexed<PlaylistItem> = Indexed::default();
+    static SHORTCUTS: Indexed<CardItem> = Indexed::default();
+    static RECENT: Indexed<CardItem> = Indexed::default();
+    static PLAYLIST_CARDS: Indexed<CardItem> = Indexed::default();
+    static ARTISTS: Indexed<CardItem> = Indexed::default();
+    static SHELVES: Rc<VecModel<Shelf>> = Rc::default();
     /// (posicao em ms no ultimo poll, instante do poll se estiver tocando) para interpolar a barra.
     static POS_CLOCK: Cell<(i32, Option<Instant>)> = const { Cell::new((0, None)) };
 }
@@ -54,9 +111,13 @@ fn main() -> Result<(), slint::PlatformError> {
     let (tx, rx) = std::sync::mpsc::channel::<Cmd>();
     app.set_status("Connecting to Spotify...".into());
     app.set_volume(0.5);
-    app.set_tracks(ModelRc::from(TRACKS.with(Rc::clone)));
-    app.set_queue(ModelRc::from(QUEUE.with(Rc::clone)));
-    app.set_playlists(ModelRc::from(PLAYLISTS.with(Rc::clone)));
+    app.set_tracks(ModelRc::from(TRACKS.with(|m| m.model.clone())));
+    app.set_queue(ModelRc::from(QUEUE.with(|m| m.model.clone())));
+    app.set_playlists(ModelRc::from(PLAYLISTS.with(|m| m.model.clone())));
+    app.set_shortcuts(ModelRc::from(SHORTCUTS.with(|m| m.model.clone())));
+    app.set_shelves(ModelRc::from(SHELVES.with(Rc::clone)));
+    app.set_greeting(greeting().into());
+    refresh_home();
 
     let weak = app.as_weak();
     let covers = Covers::start({
@@ -69,6 +130,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // Callbacks da UI so enviam comandos; o trabalho de rede roda em outra thread.
     let t = tx.clone();
     app.on_play_track(move |uri| { let _ = t.send(Cmd::Play(uri.to_string())); });
+    let t = tx.clone();
+    app.on_play_playlist(move |id| { let _ = t.send(Cmd::PlayContext(id.to_string(), None)); });
     let t = tx.clone();
     app.on_toggle(move || { let _ = t.send(Cmd::Toggle); });
     let t = tx.clone();
@@ -159,14 +222,14 @@ fn wire_lists(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     app.on_select_source(move |id| {
         let Some(app) = w.upgrade() else { return };
         let epoch = LOAD_GEN.fetch_add(1, Ordering::Relaxed) + 1;
-        TRACKS.with(|m| m.set_vec(Vec::new()));
+        TRACKS.with(|m| m.reset(Vec::new()));
         app.set_status("Loading...".into());
         app.set_list_cover(Image::default());
         app.set_list_cover_url("".into());
         if id == "liked" {
             app.set_list_title("Liked Songs".into());
             app.set_list_count(app.get_liked_count());
-        } else if let Some(p) = PLAYLISTS.with(|m| m.iter().find(|p| p.id == id)) {
+        } else if let Some(p) = PLAYLISTS.with(|m| m.model.iter().find(|p| p.id == id)) {
             app.set_list_title(p.name);
             app.set_list_count(p.total);
             app.set_list_cover(p.cover);
@@ -196,7 +259,7 @@ fn wire_lists(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
 /// ponytail: depois dessas 100 o player para; paginar a fila (add_item_to_queue) se isso incomodar.
 fn liked_window(from: Option<&str>) -> Option<Cmd> {
     TRACKS.with(|m| {
-        let uris: Vec<String> = m.iter().map(|t| t.uri.to_string()).collect();
+        let uris: Vec<String> = m.model.iter().map(|t| t.uri.to_string()).collect();
         let idx = from.and_then(|u| uris.iter().position(|x| x == u)).unwrap_or(0);
         let begin = idx.saturating_sub(10);
         let window = uris[begin..(begin + MAX_URIS).min(uris.len())].to_vec();
@@ -229,6 +292,18 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
     {
         let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
         thread::spawn(move || load_playlists(&sp, &ui, &covers));
+    }
+    {
+        let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
+        thread::spawn(move || load_home(&sp, &ui, &covers));
+    }
+    {
+        let (sp, ui) = (sp.clone(), ui.clone());
+        thread::spawn(move || {
+            if let Ok(total) = spotify::liked_total(&sp) {
+                let _ = ui.upgrade_in_event_loop(move |app| app.set_liked_count(total as i32));
+            }
+        });
     }
 
     let mut playing = false;
@@ -292,7 +367,7 @@ fn load_queue(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
     for r in &rows {
         covers.request(&r.cover_url);
     }
-    let _ = ui.upgrade_in_event_loop(move |_| QUEUE.with(|m| m.set_vec(to_items(rows, false))));
+    let _ = ui.upgrade_in_event_loop(move |_| QUEUE.with(|m| m.reset(to_items(rows, false))));
 }
 
 fn apply_now(app: &App, now: spotify::Now, liked: bool, covers: &Covers) {
@@ -325,19 +400,13 @@ fn apply_cover(app: &App, url: &str, img: Image) {
     if app.get_list_cover_url() == url {
         app.set_list_cover(img.clone());
     }
-    TRACKS.with(|m| set_covers(m, &img, |t| t.cover_url == url, |t, i| t.cover = i));
-    QUEUE.with(|m| set_covers(m, &img, |t| t.cover_url == url, |t, i| t.cover = i));
-    PLAYLISTS.with(|m| set_covers(m, &img, |p| p.cover_url == url, |p, i| p.cover = i));
-}
-
-fn set_covers<T: Clone + 'static>(model: &VecModel<T>, img: &Image, matches: impl Fn(&T) -> bool, set: impl Fn(&mut T, Image)) {
-    for i in 0..model.row_count() {
-        let Some(mut row) = model.row_data(i) else { continue };
-        if matches(&row) {
-            set(&mut row, img.clone());
-            model.set_row_data(i, row);
-        }
-    }
+    TRACKS.with(|m| m.apply(url, &img));
+    QUEUE.with(|m| m.apply(url, &img));
+    PLAYLISTS.with(|m| m.apply(url, &img));
+    SHORTCUTS.with(|m| m.apply(url, &img));
+    RECENT.with(|m| m.apply(url, &img));
+    PLAYLIST_CARDS.with(|m| m.apply(url, &img));
+    ARTISTS.with(|m| m.apply(url, &img));
 }
 
 /// Carrega todas as paginas da lista (50 por vez) e vai anexando na UI.
@@ -386,7 +455,12 @@ fn load_playlists(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, cov
         for p in &rows {
             covers.request(&p.cover_url);
         }
-        let _ = ui.upgrade_in_event_loop(move |_| PLAYLISTS.with(|m| m.extend(rows.into_iter().map(playlist_item))));
+        let _ = ui.upgrade_in_event_loop(move |_| {
+            let items: Vec<PlaylistItem> = rows.into_iter().map(playlist_item).collect();
+            PLAYLIST_CARDS.with(|m| m.extend(items.iter().map(playlist_card).collect()));
+            PLAYLISTS.with(|m| m.extend(items));
+            refresh_home();
+        });
         offset += 50;
         if offset >= total {
             return;
@@ -450,5 +524,81 @@ fn playlist_item(p: spotify::PlaylistRow) -> PlaylistItem {
         cover_url: p.cover_url.into(),
         total: p.total as i32,
         ..Default::default()
+    }
+}
+
+fn playlist_card(p: &PlaylistItem) -> CardItem {
+    CardItem {
+        id: p.id.clone(),
+        kind: "playlist".into(),
+        title: p.name.clone(),
+        subtitle: p.subtitle.clone(),
+        cover_url: p.cover_url.clone(),
+        ..Default::default()
+    }
+}
+
+/// Atalhos (Liked Songs + 7 primeiras playlists) e prateleiras que tem conteudo.
+fn refresh_home() {
+    let liked = CardItem { id: "liked".into(), kind: "liked".into(), title: "Liked Songs".into(), subtitle: "Playlist".into(), ..Default::default() };
+    let first = PLAYLIST_CARDS.with(|m| m.model.iter().take(7).collect::<Vec<_>>());
+    SHORTCUTS.with(|m| m.reset(std::iter::once(liked).chain(first).collect()));
+    let shelf = |title: &str, ix: &'static std::thread::LocalKey<Indexed<CardItem>>| {
+        ix.with(|m| (m.model.row_count() > 0).then(|| Shelf { title: title.into(), items: ModelRc::from(m.model.clone()) }))
+    };
+    let shelves = [shelf("Recently played", &RECENT), shelf("Your playlists", &PLAYLIST_CARDS), shelf("Your top artists", &ARTISTS)];
+    SHELVES.with(|m| m.set_vec(shelves.into_iter().flatten().collect::<Vec<_>>()));
+}
+
+/// Prateleiras que vem da Web API; se um endpoint falhar (403/restrito) a prateleira some.
+fn load_home(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers) {
+    let recent = spotify::recently_played(sp).unwrap_or_default();
+    let artists = spotify::top_artists(sp).unwrap_or_default();
+    let covers = covers.clone();
+    let _ = ui.upgrade_in_event_loop(move |_| {
+        let tracks = recent.iter().map(|r| CardItem {
+            id: r.uri.as_str().into(),
+            kind: "track".into(),
+            title: r.title.as_str().into(),
+            subtitle: r.artist.as_str().into(),
+            cover_url: r.cover_url.as_str().into(),
+            ..Default::default()
+        });
+        RECENT.with(|m| m.reset(tracks.collect()));
+        let people = artists.iter().map(|a| CardItem {
+            id: a.id.as_str().into(),
+            kind: "artist".into(),
+            title: a.name.as_str().into(),
+            subtitle: "Artist".into(),
+            cover_url: a.cover_url.as_str().into(),
+            ..Default::default()
+        });
+        ARTISTS.with(|m| m.reset(people.collect()));
+        refresh_home();
+        recent.iter().map(|r| &r.cover_url).chain(artists.iter().map(|a| &a.cover_url)).for_each(|u| covers.request(u));
+    });
+}
+
+/// Hora local (Windows); em outros sistemas cai para UTC.
+fn local_hour() -> u64 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
+        let mut t = SYSTEMTIME { wYear: 0, wMonth: 0, wDayOfWeek: 0, wDay: 0, wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0 };
+        // SAFETY: `t` e um SYSTEMTIME valido que a API preenche.
+        unsafe { GetLocalTime(&mut t) };
+        u64::from(t.wHour)
+    }
+    #[cfg(not(windows))]
+    {
+        now_ms() / 3_600_000 % 24
+    }
+}
+
+fn greeting() -> &'static str {
+    match local_hour() {
+        0..12 => "Good morning",
+        12..18 => "Good afternoon",
+        _ => "Good evening",
     }
 }
