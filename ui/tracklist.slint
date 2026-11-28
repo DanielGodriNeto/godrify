@@ -161,6 +161,7 @@ export component TrackList inherits Panel {
     in property <string> kind: @tr("Playlist");
     in property <bool> is-liked: true;
     in property <image> cover;
+    in property <color> header-color: #5038a0;
     in property <string> meta;
     in property <bool> album-mode;
     callback play-track(string);
@@ -181,7 +182,7 @@ export component TrackList inherits Panel {
         Rectangle {
             y: 0px;
             height: 364px;
-            background: @linear-gradient(180deg, #5038a0 0%, Theme.background-base 100%);
+            background: @linear-gradient(180deg, root.is-liked ? #5038a0 : root.header-color 0%, Theme.background-base 100%);
         }
         content := VerticalLayout {
             width: root.width;

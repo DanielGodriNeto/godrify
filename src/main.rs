@@ -3,7 +3,7 @@ mod titlebar;
 mod spotify;
 
 use covers::Covers;
-use slint::{Image, Model, ModelRc, Timer, TimerMode, VecModel};
+use slint::{Color, Image, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -37,6 +37,9 @@ fn held() -> bool {
 static QUEUE_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static LOAD_GEN: AtomicU64 = AtomicU64::new(1);
+
+/// Cor do cabecalho enquanto a capa nao chegou.
+const NEUTRAL: Color = Color::from_rgb_u8(64, 64, 64);
 
 /// Maximo de URIs por chamada de play da Web API.
 const MAX_URIS: usize = 100;
@@ -103,6 +106,8 @@ thread_local! {
     static ARTISTS: Indexed<CardItem> = Indexed::default();
     static POPULAR: Indexed<TrackItem> = Indexed::default();
     static DISCO: Indexed<CardItem> = Indexed::default();
+    /// Cor de destaque de cada capa ja decodificada (url -> cor), para os cabecalhos.
+    static COLORS: RefCell<HashMap<String, Color>> = RefCell::default();
     static HISTORY: RefCell<History> = RefCell::new(History { pages: vec![("home".into(), String::new())], pos: 0 });
     /// URI do contexto da lista aberta (`liked` = Liked Songs, que nao tem contexto na API).
     static CONTEXT: RefCell<String> = RefCell::default();
@@ -156,8 +161,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let weak = app.as_weak();
     let covers = Covers::start({
         let weak = weak.clone();
-        move |url, buf| {
-            let _ = weak.upgrade_in_event_loop(move |app| apply_cover(&app, &url, Image::from_rgba8(buf)));
+        move |url, (buf, [r, g, b])| {
+            let _ = weak.upgrade_in_event_loop(move |app| apply_cover(&app, &url, Image::from_rgba8(buf), Color::from_rgb_u8(r, g, b)));
         }
     });
 
@@ -327,6 +332,7 @@ fn begin_list(app: &App, kind: &str, title: &str) -> u64 {
     app.set_list_album(kind == "Album");
     app.set_list_cover(Image::default());
     app.set_list_cover_url("".into());
+    app.set_list_color(NEUTRAL);
     epoch
 }
 
@@ -340,6 +346,7 @@ fn open_library(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     } else if let Some(p) = PLAYLISTS.with(|m| m.model.iter().find(|p| p.id == id)) {
         app.set_list_title(p.name);
         app.set_list_count(p.total);
+        app.set_list_color(COLORS.with(|c| c.borrow().get(p.cover_url.as_str()).copied()).unwrap_or(NEUTRAL));
         app.set_list_cover(p.cover);
         app.set_list_cover_url(p.cover_url);
     }
@@ -360,6 +367,7 @@ fn open_artist(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     app.set_artist_followers("".into());
     app.set_artist_cover(Image::default());
     app.set_artist_cover_url("".into());
+    app.set_artist_color(NEUTRAL);
     app.set_artist_status("Loading...".into());
     CONTEXT.with(|c| *c.borrow_mut() = format!("spotify:artist:{id}"));
     let _ = tx.send(Cmd::LoadArtist(id.to_owned(), epoch));
@@ -516,15 +524,18 @@ fn apply_now(app: &App, now: spotify::Now, liked: bool, covers: &Covers) {
     }
 }
 
-fn apply_cover(app: &App, url: &str, img: Image) {
+fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
+    COLORS.with(|c| c.borrow_mut().insert(url.to_owned(), color));
     if app.get_now_cover_url() == url {
         app.set_now_cover(img.clone());
     }
     if app.get_list_cover_url() == url {
         app.set_list_cover(img.clone());
+        app.set_list_color(color);
     }
     if app.get_artist_cover_url() == url {
         app.set_artist_cover(img.clone());
+        app.set_artist_color(color);
     }
     POPULAR.with(|m| m.apply(url, &img));
     DISCO.with(|m| m.apply(url, &img));

@@ -34,6 +34,8 @@ export component App inherits Window {
     in-out property <string> list-kind: @tr("Playlist");
     in-out property <image> list-cover;
     in-out property <string> list-cover-url;
+    in-out property <color> list-color: #404040;
+    in-out property <color> artist-color: #404040;
     in-out property <[TrackItem]> search-results;
     in-out property <string> search-status;
     in-out property <string> search-query;
@@ -158,6 +160,7 @@ export component App inherits Window {
                     kind: root.list-kind;
                     is-liked: root.view == "library" && root.selected-id == "liked";
                     cover: root.list-cover;
+                    header-color: root.list-color;
                     meta: root.list-meta;
                     album-mode: root.list-album;
                     open-album(id) => { root.navigate("album", id); }
@@ -169,6 +172,7 @@ export component App inherits Window {
                     name: root.artist-name;
                     followers: root.artist-followers;
                     cover: root.artist-cover;
+                    header-color: root.artist-color;
                     status: root.artist-status;
                     playing-uri: root.playing-uri;
                     popular: root.popular;
