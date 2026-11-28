@@ -3,9 +3,12 @@ use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::{
     collections::HashMap,
     io::Read,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, LazyLock, Mutex, mpsc},
     thread,
+    time::Duration,
 };
+
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).build());
 
 type Cache = Arc<Mutex<HashMap<String, SharedPixelBuffer<Rgba8Pixel>>>>;
 
@@ -17,9 +20,13 @@ pub struct Covers {
 }
 
 fn fetch(url: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    if !url.starts_with("https://") {
+        return None;
+    }
     let mut bytes = Vec::new();
-    ureq::get(url).call().ok()?.into_reader().take(5_000_000).read_to_end(&mut bytes).ok()?;
-    let img = image::load_from_memory(&bytes).ok()?.into_rgba8();
+    AGENT.get(url).call().ok()?.into_reader().take(5_000_000).read_to_end(&mut bytes).ok()?;
+    // Imagem corrompida nao pode derrubar a thread de trabalho.
+    let img = std::panic::catch_unwind(|| image::load_from_memory(&bytes).map(|i| i.into_rgba8())).ok()?.ok()?;
     Some(SharedPixelBuffer::clone_from_slice(img.as_raw(), img.width(), img.height()))
 }
 
