@@ -1,7 +1,9 @@
 // Godrify: esqueleto da janela (sidebar, conteudo, barra do player).
+import { Theme } from "theme.slint";
+
 component Panel inherits Rectangle {
-    background: #121212;
-    border-radius: 8px;
+    background: Theme.panel;
+    border-radius: Theme.radius;
 }
 
 component NavItem inherits Rectangle {
@@ -10,7 +12,7 @@ component NavItem inherits Rectangle {
     Text {
         x: 16px;
         text: root.label;
-        color: #b3b3b3;
+        color: Theme.subdued;
         font-size: 14px;
         font-weight: 700;
         vertical-alignment: center;
@@ -23,19 +25,19 @@ export component App inherits Window {
     preferred-height: 700px;
     min-width: 720px;
     min-height: 480px;
-    background: #000000;
+    background: Theme.base;
 
     VerticalLayout {
-        padding: 8px;
-        spacing: 8px;
+        padding: Theme.gap;
+        spacing: Theme.gap;
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.gap;
 
             Panel {
-                width: 280px;
+                width: Theme.sidebar-width;
                 VerticalLayout {
-                    padding: 8px;
+                    padding: Theme.gap;
                     NavItem { label: "Inicio"; }
                     NavItem { label: "Buscar"; }
                     NavItem { label: "Sua biblioteca"; }
@@ -45,7 +47,7 @@ export component App inherits Window {
             Panel {
                 Text {
                     text: "Boa noite";
-                    color: #ffffff;
+                    color: Theme.text;
                     font-size: 28px;
                     font-weight: 800;
                     x: 24px;
@@ -55,11 +57,11 @@ export component App inherits Window {
         }
 
         Panel {
-            height: 72px;
-            background: #000000;
+            height: Theme.player-height;
+            background: Theme.base;
             Text {
                 text: "Nenhuma faixa tocando";
-                color: #b3b3b3;
+                color: Theme.subdued;
                 font-size: 13px;
                 x: 16px;
                 vertical-alignment: center;
