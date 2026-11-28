@@ -50,7 +50,7 @@ component ShortcutTile inherits Rectangle {
             horizontal-stretch: 1;
             text: root.item.title;
             color: Theme.text;
-            font-size: Theme.font-body;
+            font-size: 15px;
             font-weight: Theme.font-weight-bold;
             vertical-alignment: center;
             wrap: word-wrap;
@@ -77,11 +77,12 @@ component ShortcutTile inherits Rectangle {
     }
 }
 
-component ShelfCard inherits Rectangle {
+export component ShelfCard inherits Rectangle {
     in property <CardItem> item;
+    in property <length> card-w: 180px;
     callback activated();
-    width: 180px;
-    height: 256px;
+    width: root.card-w;
+    height: root.card-w + 78px;
     border-radius: Theme.radius-lg;
     background: card-area.has-hover ? Theme.highlight : transparent;
     card-area := TouchArea { clicked => { root.activated(); } }
@@ -89,7 +90,7 @@ component ShelfCard inherits Rectangle {
         padding: Theme.spacing-tighter;
         spacing: Theme.spacing-tighter-2;
         Rectangle {
-            height: 156px;
+            height: root.card-w - 2 * Theme.spacing-tighter;
             border-radius: root.item.kind == "artist" ? Theme.radius-full : 6px;
             background: Theme.elevated;
             clip: true;
@@ -114,10 +115,13 @@ component ShelfCard inherits Rectangle {
     }
 }
 
-component ShelfSection inherits VerticalLayout {
+export component ShelfSection inherits VerticalLayout {
     in property <Shelf> shelf;
     callback item-open(string, string);
     callback item-play(string, string);
+    // Uma fileira so: tantos cards de ~180px quanto couberem, todos com a mesma largura.
+    property <int> fit: Math.max(1, Math.floor(root.width / 180px));
+    property <length> card-w: root.width / root.fit;
     spacing: Theme.spacing-tighter;
     HorizontalLayout {
         height: 32px;
@@ -143,14 +147,15 @@ component ShelfSection inherits VerticalLayout {
             see-all := TouchArea { }
         }
     }
-    Flickable {
-        height: 256px;
-        content-width: cards.preferred-width;
-        cards := HorizontalLayout {
-            height: 256px;
-            spacing: Theme.spacing-base;
+    Rectangle {
+        height: root.card-w + 78px;
+        clip: true;
+        HorizontalLayout {
             alignment: start;
-            for item in root.shelf.items : ShelfCard {
+            spacing: 0px;
+            for item[i] in root.shelf.items : ShelfCard {
+                visible: i < root.fit;
+                card-w: i < root.fit ? root.card-w : 0px;
                 item: item;
                 activated => { root.item-open(item.id, item.kind); }
             }
@@ -174,14 +179,21 @@ export component HomeView inherits Rectangle {
         width: root.width;
         height: root.height;
         content-height: page.preferred-height;
+        // O degrade desce por tras do conteudo e some em ~250px.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: 250px;
+            background: @linear-gradient(180deg, #1f3d33 0%, Theme.panel 100%);
+        }
         page := VerticalLayout {
             width: root.width;
             Rectangle {
-                height: 200px;
-                background: @linear-gradient(180deg, #2e5e4e 0%, #121212 100%);
+                height: 72px;
                 Text {
                     x: 40px;
-                    y: 136px;
+                    y: 24px;
                     text: root.greeting;
                     color: Theme.text;
                     font-size: Theme.font-title;
