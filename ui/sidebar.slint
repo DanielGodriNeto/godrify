@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Panel } from "panel.slint";
-import { Icon, Shapes } from "icons.slint";
+import { Icon, Shapes, CoverPlaceholder } from "icons.slint";
 import { ListView } from "std-widgets.slint";
 
 export struct PlaylistItem { id: string, name: string, subtitle: string, cover: image, cover-url: string, total: int }
@@ -29,6 +29,7 @@ component LibraryRow inherits Rectangle {
     in property <bool> liked;
     in property <bool> selected;
     in property <image> cover;
+    in property <string> cover-url;
     callback clicked();
     height: 64px;
     border-radius: 6px;
@@ -45,6 +46,7 @@ component LibraryRow inherits Rectangle {
                 ? @linear-gradient(135deg, #450af5 0%, #c4efd9 100%)
                 : Theme.background-highlight;
             clip: true;
+            if !root.liked && root.cover-url == "": CoverPlaceholder { }
             if !root.liked: Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
             if root.liked: Icon {
                 d: Shapes.heart;
@@ -137,6 +139,7 @@ export component Sidebar inherits Rectangle {
                 for i in root.show-playlists ? root.playlists.length + 1 : 0: LibraryRow {
                     liked: i == 0;
                     cover: root.playlists[i - 1].cover;
+                    cover-url: root.playlists[i - 1].cover-url;
                     name: i == 0 ? @tr("Liked Songs") : root.playlists[i - 1].name;
                     subtitle: i == 0 ? @tr("Playlist • {} songs", root.liked-count) : root.playlists[i - 1].subtitle;
                     selected: root.selected-id == (i == 0 ? "liked" : root.playlists[i - 1].id);
