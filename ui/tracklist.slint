@@ -1,82 +1,236 @@
 import { Theme } from "theme.slint";
-import { ListView } from "std-widgets.slint";
 import { Panel } from "panel.slint";
 import { Icon, Shapes } from "icons.slint";
 
-export struct TrackItem { title: string, artist: string, uri: string }
+export struct TrackItem { title: string, artist: string, uri: string, album: string, duration: string, liked: bool, cover: image }
 
 component TrackRow inherits Rectangle {
     in property <int> index;
     in property <TrackItem> track;
+    in property <bool> playing;
+    in property <bool> selected;
+    in property <bool> show-album: true;
+    in property <bool> show-date: true;
     callback clicked;
     height: 56px;
     border-radius: Theme.radius-small;
-    background: area.has-hover ? Theme.hover : transparent;
+    background: root.selected ? Theme.track-bg : (area.has-hover ? Theme.hover : transparent);
     area := TouchArea { clicked => { root.clicked(); } }
     HorizontalLayout {
+        x: 0px;
         padding-left: 16px;
         padding-right: 16px;
         spacing: 16px;
-        Text { width: 16px; text: root.index; color: Theme.subdued; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
-        VerticalLayout {
-            alignment: center;
-            Text { text: root.track.title; color: Theme.text; font-size: 16px; overflow: elide; }
-            Text { text: root.track.artist; color: Theme.subdued; font-size: 14px; overflow: elide; }
+        Rectangle {
+            width: 16px;
+            if root.playing && !area.has-hover : Icon { d: Shapes.equalizer; size: 16px; stroke: Theme.accent; stroke-width: 2px; }
+            if area.has-hover : Icon { d: Shapes.play; size: 12px; x: 2px; y: 2px; fill: Theme.text; }
+            if !root.playing && !area.has-hover : Text { text: root.index; color: Theme.subdued; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        Rectangle {
+            horizontal-stretch: 6;
+            min-width: 0px;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    y: (56px - 40px) / 2;
+                    border-radius: Theme.radius-small;
+                    background: Theme.elevated;
+                    clip: true;
+                    Image { source: root.track.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: root.track.title; color: root.playing ? Theme.accent : Theme.text; font-size: 16px; overflow: elide; }
+                    Text { text: root.track.artist; color: Theme.subdued; font-size: 14px; overflow: elide; }
+                }
+            }
+        }
+        if root.show-album : Rectangle {
+            horizontal-stretch: 4;
+            min-width: 0px;
+            Text { width: parent.width; height: parent.height; text: root.track.album; color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        }
+        if root.show-date : Rectangle {
+            horizontal-stretch: 3;
+            min-width: 0px;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 120px;
+            if root.track.liked || area.has-hover : Icon {
+                d: Shapes.heart;
+                size: 16px;
+                x: 0px;
+                y: (parent.height - 16px) / 2;
+                fill: root.track.liked ? Theme.accent : transparent;
+                stroke: root.track.liked ? Theme.accent : Theme.subdued;
+                stroke-width: 1.5px;
+            }
+            Text { width: parent.width; height: parent.height; text: root.track.duration; color: Theme.subdued; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; }
         }
     }
 }
 
 component HeaderRow inherits Rectangle {
+    in property <bool> show-album: true;
+    in property <bool> show-date: true;
     height: 36px;
     HorizontalLayout {
+        x: 0px;
         padding-left: 16px;
         padding-right: 16px;
         spacing: 16px;
         Text { width: 16px; text: "#"; color: Theme.subdued; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
-        Text { text: @tr("Title"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
-        Icon { d: Shapes.clock; size: 16px; y: (parent.height - self.height) / 2; fill: transparent; stroke: Theme.subdued; stroke-width: 1.5px; }
+        Rectangle {
+            horizontal-stretch: 6;
+            min-width: 0px;
+            Text { width: parent.width; height: parent.height; text: @tr("Title"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        }
+        if root.show-album : Rectangle {
+            horizontal-stretch: 4;
+            min-width: 0px;
+            Text { width: parent.width; height: parent.height; text: @tr("Album"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        }
+        if root.show-date : Rectangle {
+            horizontal-stretch: 3;
+            min-width: 0px;
+            Text { width: parent.width; height: parent.height; text: @tr("Date added"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 120px;
+            Icon { d: Shapes.clock; size: 16px; x: parent.width - 16px; y: (parent.height - 16px) / 2; fill: transparent; stroke: Theme.subdued; stroke-width: 1.5px; }
+        }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.hover; }
+}
+
+component PlayButton inherits Rectangle {
+    callback clicked;
+    width: 56px;
+    height: 56px;
+    border-radius: 28px;
+    background: Theme.accent;
+    transform-scale: area.has-hover ? 1.04 : 1.0;
+    animate transform-scale { duration: Theme.duration-short; }
+    area := TouchArea { clicked => { root.clicked(); } }
+    Icon { d: Shapes.play; size: 24px; x: 17px; y: 16px; fill: #000000; }
 }
 
 export component TrackList inherits Panel {
     in property <[TrackItem]> tracks;
     in property <string> status;
+    in property <string> playing-uri;
+    in property <int> count: root.tracks.length;
     callback play-track(string);
-    VerticalLayout {
+    callback play-all();
+    property <int> selected-index: -1;
+
+    Flickable {
+        content-height: content.preferred-height;
+        // Faixa de gradiente atras do cabecalho e da barra de acoes.
         Rectangle {
-            height: Theme.topbar-height;
-            Text {
-                x: 24px;
-                text: @tr("Liked Songs");
-                color: Theme.text;
-                font-size: 24px;
-                font-weight: 700;
-                vertical-alignment: center;
-                overflow: elide;
-            }
+            y: 0px;
+            height: 364px;
+            background: @linear-gradient(180deg, #5038a0 0%, Theme.background-base 100%);
         }
-        VerticalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            HeaderRow { }
-            if root.status != "" : Rectangle {
-                height: 40px;
-                Text {
-                    x: 16px;
-                    width: parent.width - 32px;
-                    text: root.status;
-                    color: Theme.subdued;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                    overflow: elide;
+        content := VerticalLayout {
+            width: root.width;
+            alignment: start;
+            Rectangle {
+                height: 276px;
+                HorizontalLayout {
+                    x: 0px;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 48px;
+                    padding-bottom: 24px;
+                    spacing: 24px;
+                    Rectangle {
+                        width: 232px;
+                        height: 232px;
+                        border-radius: Theme.radius-small;
+                        background: @linear-gradient(135deg, #450af5 0%, #c4efd9 100%);
+                        drop-shadow-blur: 30px;
+                        drop-shadow-offset-y: 4px;
+                        drop-shadow-color: #00000080;
+                        Icon { d: Shapes.heart; size: 96px; x: 68px; y: 68px; fill: Theme.text; }
+                    }
+                    VerticalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        Text { text: @tr("Playlist"); color: Theme.text; font-size: 14px; font-weight: 700; }
+                        Text {
+                            text: @tr("Liked Songs");
+                            color: Theme.text;
+                            font-size: Math.clamp(root.width / 10, 72px, 96px);
+                            font-weight: 800;
+                            overflow: elide;
+                        }
+                        Text { text: @tr("{n} song" | "{n} songs" % root.count); color: Theme.text; font-size: 14px; }
+                    }
                 }
             }
-            ListView {
+            Rectangle {
+                height: 88px;
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 24px;
+                    alignment: start;
+                    PlayButton {
+                        y: 16px;
+                        clicked => { root.play-all(); }
+                    }
+                    Rectangle {
+                        width: 32px;
+                        Icon { d: Shapes.more; size: 32px; fill: more-area.has-hover ? Theme.text : Theme.subdued; }
+                        more-area := TouchArea { }
+                    }
+                }
+            }
+            Rectangle {
+                height: 36px + (root.status != "" ? 40px : 0px);
+                VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    HeaderRow {
+                        show-album: root.width >= 600px;
+                        show-date: root.width >= 900px;
+                    }
+                    if root.status != "" : Rectangle {
+                        height: 40px;
+                        Text {
+                            x: 16px;
+                            width: parent.width - 32px;
+                            text: root.status;
+                            color: Theme.subdued;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 16px;
                 for t[i] in root.tracks : TrackRow {
                     index: i + 1;
                     track: t;
-                    clicked => { root.play-track(t.uri); }
+                    playing: t.uri == root.playing-uri;
+                    selected: i == root.selected-index;
+                    show-album: root.width >= 600px;
+                    show-date: root.width >= 900px;
+                    clicked => {
+                        root.selected-index = i;
+                        root.play-track(t.uri);
+                    }
                 }
             }
         }

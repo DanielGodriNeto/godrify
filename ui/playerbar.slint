@@ -1,89 +1,219 @@
 import { Theme } from "theme.slint";
 import { Icon, Shapes } from "icons.slint";
 
-component RoundButton inherits Rectangle {
+// Botao so com icone (contorno). active = verde (shuffle/repeat/like ligados).
+component IconButton inherits Rectangle {
     in property <string> shape;
-    in property <bool> primary;
+    in property <bool> active;
+    in property <bool> filled;
+    in property <bool> dot;
+    in property <length> icon-size: 16px;
     callback clicked;
     width: 32px;
     height: 32px;
-    border-radius: 16px;
-    background: root.primary ? Theme.text : transparent;
     Icon {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         d: root.shape;
-        size: root.primary ? 14px : 12px;
-        fill: root.primary ? Theme.panel : (area.has-hover ? Theme.text : Theme.subdued);
+        size: root.icon-size;
+        fill: root.filled ? self.stroke : transparent;
+        stroke: root.active ? Theme.accent : (area.has-hover ? Theme.text : Theme.subdued);
+        stroke-width: 1.5px;
+    }
+    Rectangle {
+        visible: root.dot;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 4px;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+component PlayButton inherits Rectangle {
+    in property <bool> playing;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: Theme.text;
+    transform-scale: area.has-hover ? 1.04 : 1.0;
+    animate transform-scale { duration: Theme.duration-short; }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.playing ? Shapes.pause : Shapes.play;
+        size: 14px;
+        fill: Theme.base;
     }
     area := TouchArea { clicked => { root.clicked(); } }
 }
 
 component TimeLabel inherits Text {
-    text: "0:00";
     color: Theme.subdued;
-    font-size: 11px;
-    width: 40px;
+    font-size: Theme.font-marginal;
+    min-width: 40px;
     vertical-alignment: center;
 }
 
-component ProgressBar inherits Rectangle {
-    height: 4px;
-    border-radius: 2px;
-    background: Theme.track-bg;
-    Rectangle { x: 0; width: 0px; border-radius: 2px; background: Theme.text; }
+// value 0..1. Clique/arrasto escolhe o valor. live: emite durante o arrasto; senao so ao soltar.
+component Slider inherits Rectangle {
+    in property <float> value;
+    in property <bool> live;
+    callback changed(float);
+    property <float> frac: clamp(area.mouse-x / area.width, 0, 1);
+    property <float> shown: area.pressed ? root.frac : clamp(root.value, 0, 1);
+    property <bool> hot: area.has-hover || area.pressed;
+    height: 12px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: #4d4d4d;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            background: root.hot ? Theme.accent : Theme.text;
+        }
+    }
+    Rectangle {
+        visible: root.hot;
+        x: parent.width * root.shown - 6px;
+        y: 0;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: Theme.text;
+    }
+    area := TouchArea {
+        moved => { if (root.live && self.pressed) { root.changed(root.frac); } }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down && root.live) { root.changed(root.frac); }
+                if (e.kind == PointerEventKind.up && !root.live) { root.changed(root.frac); }
+            }
+        }
+    }
 }
 
 export component PlayerBar inherits Rectangle {
     in property <string> now-title;
     in property <string> now-artist;
     in property <bool> playing;
+    in property <int> position-ms;
+    in property <int> duration-ms;
+    in property <bool> shuffle;
+    in property <int> repeat-mode;
+    in property <float> volume;
+    in property <bool> liked;
+    in property <image> cover;
     callback toggle();
     callback next();
     callback previous();
+    callback seek(int);
+    callback set-volume(float);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-like();
+    callback open-queue();
+
+    property <float> last-volume: 0.5;
     height: Theme.player-height;
+
+    pure function fmt(ms: int) -> string {
+        return "\{Math.floor(ms / 60000)}:\{Math.mod(Math.floor(ms / 1000), 60) < 10 ? "0" : ""}\{Math.mod(Math.floor(ms / 1000), 60)}";
+    }
+
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
+        padding-left: 16px;
+        padding-right: 16px;
+        // Esquerda
         HorizontalLayout {
             horizontal-stretch: 3;
+            min-width: 180px;
             spacing: 12px;
             alignment: start;
-            Rectangle { width: 56px; height: 56px; border-radius: Theme.radius-small; background: Theme.elevated; }
+            Rectangle {
+                width: 56px;
+                height: 56px;
+                border-radius: Theme.radius-small;
+                background: Theme.elevated;
+                clip: true;
+                Image { source: root.cover; width: parent.width; height: parent.height; image-fit: ImageFit.cover; }
+            }
             VerticalLayout {
                 alignment: center;
-                Text { text: root.now-title == "" ? @tr("Nothing playing") : root.now-title; color: Theme.text; font-size: 14px; overflow: elide; }
-                Text { text: root.now-artist; color: Theme.subdued; font-size: 12px; overflow: elide; }
+                Text { text: root.now-title == "" ? @tr("Nothing playing") : root.now-title; color: Theme.text; font-size: Theme.font-small; overflow: elide; }
+                Text { text: root.now-artist; color: Theme.subdued; font-size: Theme.font-marginal; overflow: elide; }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    shape: root.liked ? Shapes.heart-filled : Shapes.heart;
+                    filled: root.liked;
+                    active: root.liked;
+                    clicked => { root.toggle-like(); }
+                }
             }
         }
+        // Centro
         VerticalLayout {
             horizontal-stretch: 4;
+            min-width: 180px;
             max-width: 722px;
             alignment: center;
             spacing: 8px;
             HorizontalLayout {
                 alignment: center;
-                spacing: 8px;
-                RoundButton { shape: Shapes.previous; clicked => { root.previous(); } }
-                RoundButton { shape: root.playing ? Shapes.pause : Shapes.play; primary: true; clicked => { root.toggle(); } }
-                RoundButton { shape: Shapes.next; clicked => { root.next(); } }
+                spacing: 16px;
+                IconButton { shape: Shapes.shuffle; active: root.shuffle; dot: root.shuffle; clicked => { root.toggle-shuffle(); } }
+                IconButton { shape: Shapes.previous; filled: true; icon-size: 14px; clicked => { root.previous(); } }
+                PlayButton { playing: root.playing; clicked => { root.toggle(); } }
+                IconButton { shape: Shapes.next; filled: true; icon-size: 14px; clicked => { root.next(); } }
+                IconButton {
+                    shape: root.repeat-mode == 2 ? Shapes.repeat-one : Shapes.repeat;
+                    active: root.repeat-mode != 0;
+                    dot: root.repeat-mode != 0;
+                    clicked => { root.cycle-repeat(); }
+                }
             }
             HorizontalLayout {
                 spacing: 8px;
-                TimeLabel { horizontal-alignment: right; }
-                VerticalLayout { alignment: center; ProgressBar { } }
-                TimeLabel { horizontal-alignment: left; }
+                TimeLabel { text: root.fmt(root.position-ms); horizontal-alignment: right; }
+                Slider {
+                    value: root.duration-ms > 0 ? root.position-ms / root.duration-ms : 0;
+                    changed(f) => { root.seek(Math.round(f * root.duration-ms)); }
+                }
+                TimeLabel { text: root.fmt(root.duration-ms); horizontal-alignment: left; }
             }
         }
+        // Direita
         HorizontalLayout {
             horizontal-stretch: 3;
+            min-width: 180px;
             alignment: end;
-            spacing: 8px;
-            Icon { d: Shapes.speaker; size: 16px; y: (parent.height - self.height) / 2; fill: Theme.subdued; stroke: Theme.subdued; stroke-width: 1.5px; }
+            spacing: 0px;
+            IconButton { shape: Shapes.now-playing-view; }
+            IconButton { shape: Shapes.queue; clicked => { root.open-queue(); } }
+            IconButton { shape: Shapes.devices; }
+            IconButton {
+                shape: root.volume <= 0 ? Shapes.volume-off : (root.volume < 1.0 / 3.0 ? Shapes.volume-low : (root.volume < 2.0 / 3.0 ? Shapes.volume-medium : Shapes.volume-high));
+                clicked => {
+                    if (root.volume > 0) {
+                        root.last-volume = root.volume;
+                        root.set-volume(0);
+                    } else {
+                        root.set-volume(root.last-volume > 0 ? root.last-volume : 0.5);
+                    }
+                }
+            }
             VerticalLayout {
                 alignment: center;
-                width: 100px;
-                ProgressBar { }
+                width: 93px;
+                Slider { live: true; value: root.volume; changed(f) => { root.set-volume(f); } }
             }
         }
     }

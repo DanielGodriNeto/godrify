@@ -1,18 +1,80 @@
-// Tokens de design (valores comuns de UI escura; referencia visual, nada copiado).
+// Tokens de design: Spotify desktop (>=768px), tema escuro. Valores da referencia, nada copiado.
+// Easing de referencia: productive cubic-bezier(.3, 0, 0, 1); decelerate (0, 0, .2, 1); accelerate (.8, 0, 1, 1).
 export global Theme {
-    out property <color> base: #000000;
-    out property <color> panel: #121212;
-    out property <color> elevated: #1f1f1f;
-    out property <color> highlight: #2a2a2a;
-    out property <color> hover: #ffffff1a;
-    out property <color> track-bg: #ffffff4d;
+    // Cores de fundo (nomes antigos mantidos)
+    out property <color> base: #000000;             // background-press
+    out property <color> panel: #121212;            // background-base
+    out property <color> elevated: #1f1f1f;         // background-elevated-base
+    out property <color> highlight: #2a2a2a;        // background-elevated-highlight
+    out property <color> hover: #ffffff1a;          // background-tinted-base
+    out property <color> track-bg: #ffffff4d;       // sem token na referencia, mantido
+
+    out property <color> background-base: #121212;
+    out property <color> background-highlight: #1f1f1f;
+    out property <color> background-press: #000000;
+    out property <color> background-elevated-base: #1f1f1f;
+    out property <color> background-elevated-highlight: #2a2a2a;
+
+    // Cores de texto
     out property <color> text: #ffffff;
     out property <color> subdued: #b3b3b3;
+    out property <color> text-base: #ffffff;
+    out property <color> text-subdued: #b3b3b3;
+    out property <color> essential-subdued: #7c7c7c;
     out property <color> accent: #1ed760;
-    out property <length> gap: 8px;
-    out property <length> radius: 8px;
-    out property <length> radius-small: 4px;
+    out property <color> negative: #f3727f;         // text-negative
+
+    // Escala de fontes (desktop)
+    out property <length> font-marginal-small: 10px; // smaller-3
+    out property <length> font-marginal: 12px;       // smaller-2
+    out property <length> font-small: 14px;          // smaller
+    out property <length> font-body: 16px;           // base
+    out property <length> font-large: 20px;          // large
+    out property <length> font-title-small: 24px;    // larger
+    out property <length> font-title: 32px;          // larger-2
+    out property <length> font-title-large: 48px;    // larger-3
+    out property <length> font-headline: 64px;       // larger-4
+    out property <length> font-headline-large: 96px; // larger-5
+
+    // Pesos de fonte
+    out property <int> font-weight-regular: 400;
+    out property <int> font-weight-bold: 700;
+    out property <int> font-weight-extrabold: 800;
+
+    // Familias (Segoe UI Variable Display e Segoe UI; sem lista de fallback no Slint, ver RISKS)
+    out property <string> font-family-body: "Segoe UI";
+    out property <string> font-family-title: "Segoe UI Variable Display";
+
+    // Espacamento (desktop)
+    out property <length> spacing-tighter-5: 2px;
+    out property <length> spacing-tighter-4: 4px;
+    out property <length> spacing-tighter-3: 6px;
+    out property <length> spacing-tighter-2: 8px;
+    out property <length> spacing-tighter: 12px;
+    out property <length> spacing-base: 16px;
+    out property <length> spacing-looser: 24px;
+    out property <length> spacing-looser-2: 32px;
+    out property <length> spacing-looser-3: 48px;
+    out property <length> spacing-looser-4: 64px;
+    out property <length> spacing-looser-5: 96px;
+    out property <length> spacing-looser-6: 128px;
+
+    // Layout e controles (nomes antigos)
+    out property <length> gap: 8px;                 // spacing-tighter-2
+    out property <length> radius: 8px;              // radius-lg
+    out property <length> radius-small: 4px;        // radius-base
     out property <length> sidebar-width: 232px;
     out property <length> topbar-height: 64px;
     out property <length> player-height: 72px;
+
+    // Raios
+    out property <length> radius-sm: 2px;
+    out property <length> radius-base: 4px;
+    out property <length> radius-lg: 8px;
+    out property <length> radius-full: 9999px;
+
+    // Duracoes de animacao
+    out property <duration> duration-short: 150ms;   // shortest-3
+    out property <duration> duration-medium: 250ms;  // short-1
+    out property <duration> duration-long: 300ms;    // short-2
 }
