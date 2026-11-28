@@ -1,0 +1,69 @@
+// Godrify: esqueleto da janela (sidebar, conteudo, barra do player).
+component Panel inherits Rectangle {
+    background: #121212;
+    border-radius: 8px;
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    height: 40px;
+    Text {
+        x: 16px;
+        text: root.label;
+        color: #b3b3b3;
+        font-size: 14px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+export component App inherits Window {
+    title: "Godrify";
+    preferred-width: 1100px;
+    preferred-height: 700px;
+    min-width: 720px;
+    min-height: 480px;
+    background: #000000;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Panel {
+                width: 280px;
+                VerticalLayout {
+                    padding: 8px;
+                    NavItem { label: "Inicio"; }
+                    NavItem { label: "Buscar"; }
+                    NavItem { label: "Sua biblioteca"; }
+                }
+            }
+
+            Panel {
+                Text {
+                    text: "Boa noite";
+                    color: #ffffff;
+                    font-size: 28px;
+                    font-weight: 800;
+                    x: 24px;
+                    y: 24px;
+                }
+            }
+        }
+
+        Panel {
+            height: 72px;
+            background: #000000;
+            Text {
+                text: "Nenhuma faixa tocando";
+                color: #b3b3b3;
+                font-size: 13px;
+                x: 16px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
