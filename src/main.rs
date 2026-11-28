@@ -32,6 +32,9 @@ fn held() -> bool {
 }
 
 /// Cada troca de lista incrementa; paginas de uma carga antiga sao descartadas.
+/// Painel da fila aberto: so entao o worker busca a fila.
+static QUEUE_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 static LOAD_GEN: AtomicU64 = AtomicU64::new(1);
 
 /// Maximo de URIs por chamada de play da Web API.
@@ -39,6 +42,7 @@ const MAX_URIS: usize = 100;
 
 thread_local! {
     static TRACKS: Rc<VecModel<TrackItem>> = Rc::default();
+    static QUEUE: Rc<VecModel<TrackItem>> = Rc::default();
     static PLAYLISTS: Rc<VecModel<PlaylistItem>> = Rc::default();
     /// (posicao em ms no ultimo poll, instante do poll se estiver tocando) para interpolar a barra.
     static POS_CLOCK: Cell<(i32, Option<Instant>)> = const { Cell::new((0, None)) };
@@ -50,6 +54,7 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_status("Connecting to Spotify...".into());
     app.set_volume(0.5);
     app.set_tracks(ModelRc::from(TRACKS.with(Rc::clone)));
+    app.set_queue(ModelRc::from(QUEUE.with(Rc::clone)));
     app.set_playlists(ModelRc::from(PLAYLISTS.with(Rc::clone)));
 
     let weak = app.as_weak();
@@ -71,6 +76,11 @@ fn main() -> Result<(), slint::PlatformError> {
     app.on_previous(move || { let _ = t.send(Cmd::Skip(false)); });
     let t = tx.clone();
     app.on_search(move |q| { let _ = t.send(Cmd::Search(q.to_string())); });
+    let t = tx.clone();
+    app.on_queue_toggled(move |open| {
+        QUEUE_OPEN.store(open, Ordering::Relaxed);
+        if open { let _ = t.send(Cmd::Queue); }
+    });
     wire_controls(&app, &tx);
     wire_lists(&app, &tx);
     let _ = tx.send(Cmd::Load("liked".into(), LOAD_GEN.load(Ordering::Relaxed)));
@@ -206,6 +216,7 @@ enum Cmd {
     Shuffle(bool),
     Repeat(i32),
     Like(String, bool),
+    Queue,
 }
 
 fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Covers) {
@@ -243,6 +254,10 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
                 Cmd::Volume(p) => spotify::set_volume(&sp, p),
                 Cmd::Shuffle(on) => spotify::set_shuffle(&sp, on),
                 Cmd::Repeat(m) => spotify::set_repeat(&sp, m),
+                Cmd::Queue => {
+                    load_queue(&sp, &ui, &covers);
+                    Ok(())
+                }
                 Cmd::Like(uri, like) => {
                     let r = spotify::set_liked(&sp, &uri, like);
                     if r.is_ok() && uri == last_uri { liked = like; }
@@ -259,11 +274,23 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
             if now.row.uri != last_uri {
                 last_uri = now.row.uri.clone();
                 liked = spotify::is_liked(&sp, &last_uri).unwrap_or(false);
+                if QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(&sp, &ui, &covers); }
             }
             let covers = covers.clone();
             let _ = ui.upgrade_in_event_loop(move |app| apply_now(&app, now, liked, &covers));
         }
     }
+}
+
+fn load_queue(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers) {
+    let rows = match spotify::queue(sp) {
+        Ok(r) => r,
+        Err(e) => return set_status(ui, format!("Couldn't load queue: {e}")),
+    };
+    for r in &rows {
+        covers.request(&r.cover_url);
+    }
+    let _ = ui.upgrade_in_event_loop(move |_| QUEUE.with(|m| m.set_vec(to_items(rows, false))));
 }
 
 fn apply_now(app: &App, now: spotify::Now, liked: bool, covers: &Covers) {
@@ -297,6 +324,7 @@ fn apply_cover(app: &App, url: &str, img: Image) {
         app.set_list_cover(img.clone());
     }
     TRACKS.with(|m| set_covers(m, &img, |t| t.cover_url == url, |t, i| t.cover = i));
+    QUEUE.with(|m| set_covers(m, &img, |t| t.cover_url == url, |t, i| t.cover = i));
     PLAYLISTS.with(|m| set_covers(m, &img, |p| p.cover_url == url, |p, i| p.cover = i));
 }
 

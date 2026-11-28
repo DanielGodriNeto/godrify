@@ -291,6 +291,12 @@ pub fn is_liked(sp: &AuthCodePkceSpotify, uri: &str) -> Option<bool> {
     sp.library_contains([LibraryId::Track(id)]).ok()?.first().copied()
 }
 
+/// Fila "proximas" do player (a faixa atual fica de fora).
+pub fn queue(sp: &AuthCodePkceSpotify) -> Result<Vec<TrackRow>, String> {
+    let q = sp.current_user_queue().map_err(|e| e.to_string())?;
+    Ok(q.queue.into_iter().filter_map(row_from_item).collect())
+}
+
 pub fn now_playing(sp: &AuthCodePkceSpotify) -> Option<Now> {
     let ctx = sp.current_playback(None, None::<Vec<_>>).ok()??;
     let row = row_from_item(ctx.item?)?;
