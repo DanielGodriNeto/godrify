@@ -1,0 +1,59 @@
+import { Theme } from "theme.slint";
+import { ListView } from "std-widgets.slint";
+import { Panel } from "panel.slint";
+import { TrackItem } from "tracklist.slint";
+
+component SongRow inherits Rectangle {
+    in property <TrackItem> track;
+    callback clicked;
+    height: 56px;
+    border-radius: 8px;
+    background: area.has-hover ? #282828 : transparent;
+    area := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        Rectangle { width: 40px; height: 40px; border-radius: Theme.radius-small; background: #333333; }
+        VerticalLayout {
+            alignment: center;
+            Text { text: root.track.title; color: Theme.text; font-size: 16px; overflow: elide; }
+            Text { text: root.track.artist; color: Theme.subdued; font-size: 14px; overflow: elide; }
+        }
+    }
+}
+
+export component SearchView inherits Panel {
+    in property <[TrackItem]> results;
+    in property <string> status;
+    in property <string> query;
+    callback play-track(string);
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            height: 64px;
+            text: @tr("Songs");
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        if root.query == "" : Text {
+            height: 40px;
+            text: @tr("Search for songs by title or artist.");
+            color: Theme.subdued;
+            font-size: 14px;
+        }
+        if root.query != "" && root.status != "" : VerticalLayout {
+            height: 64px;
+            Text { text: root.status; color: Theme.text; font-size: 16px; font-weight: 700; overflow: elide; }
+            Text { text: @tr("Please make sure your words are spelled correctly, or use fewer or different keywords."); color: Theme.subdued; font-size: 14px; overflow: elide; }
+        }
+        ListView {
+            for t in root.results : SongRow {
+                track: t;
+                clicked => { root.play-track(t.uri); }
+            }
+        }
+    }
+}

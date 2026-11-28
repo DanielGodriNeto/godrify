@@ -2,7 +2,7 @@
 //! O audio toca no app oficial (o librespot foi bloqueado pelo Spotify); aqui so controlamos.
 use rspotify::{
     AuthCodePkceSpotify, Config, Credentials, OAuth,
-    model::{PlayableId, PlayableItem, TrackId},
+    model::{PlayableId, PlayableItem, SearchResult, SearchType, TrackId},
     prelude::*,
     scopes,
 };
@@ -114,6 +114,21 @@ pub fn liked_tracks(sp: &AuthCodePkceSpotify) -> Result<Vec<TrackRow>, String> {
                 artist: t.artists.first()?.name.clone(),
                 uri: t.id?.uri(),
             })
+        })
+        .collect())
+}
+
+/// Busca de musicas (10 primeiras: o Spotify limitou o maximo em 10 e limit maior da 400).
+pub fn search(sp: &AuthCodePkceSpotify, query: &str) -> Result<Vec<TrackRow>, String> {
+    let res = sp
+        .search(query, SearchType::Track, None, None, Some(10), Some(0))
+        .map_err(|e| e.to_string())?;
+    let SearchResult::Tracks(page) = res else { return Ok(Vec::new()) };
+    Ok(page
+        .items
+        .into_iter()
+        .filter_map(|t| {
+            Some(TrackRow { title: t.name, artist: t.artists.first()?.name.clone(), uri: t.id?.uri() })
         })
         .collect())
 }

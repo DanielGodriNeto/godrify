@@ -3,6 +3,8 @@ import { Theme } from "theme.slint";
 import { Sidebar } from "sidebar.slint";
 import { TrackList, TrackItem } from "tracklist.slint";
 import { PlayerBar } from "playerbar.slint";
+import { TopBar } from "topbar.slint";
+import { SearchView } from "search.slint";
 
 export { TrackItem }
 
@@ -12,7 +14,12 @@ export component App inherits Window {
     in-out property <string> now-title;
     in-out property <string> now-artist;
     in-out property <bool> playing;
+    in-out property <[TrackItem]> search-results;
+    in-out property <string> search-status;
+    in-out property <string> search-query;
+    in-out property <string> view: "library";
     callback play-track(string);
+    callback search(string);
     callback toggle();
     callback next();
     callback previous();
@@ -31,11 +38,31 @@ export component App inherits Window {
 
         HorizontalLayout {
             spacing: Theme.gap;
-            Sidebar { width: Theme.sidebar-width; }
-            TrackList {
-                tracks: root.tracks;
-                status: root.status;
-                play-track(uri) => { root.play-track(uri); }
+            Sidebar {
+                width: Theme.sidebar-width;
+                select(id) => { if id == "liked" { root.view = "library"; } }
+            }
+            VerticalLayout {
+                spacing: 0px;
+                TopBar {
+                    query <=> root.search-query;
+                    search(q) => {
+                        root.view = q == "" ? "library" : "search";
+                        root.search(q);
+                    }
+                    home => { root.view = "library"; }
+                }
+                if root.view == "library" : TrackList {
+                    tracks: root.tracks;
+                    status: root.status;
+                    play-track(uri) => { root.play-track(uri); }
+                }
+                if root.view == "search" : SearchView {
+                    results: root.search-results;
+                    status: root.search-status;
+                    query: root.search-query;
+                    play-track(uri) => { root.play-track(uri); }
+                }
             }
         }
 

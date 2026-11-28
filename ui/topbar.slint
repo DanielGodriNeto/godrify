@@ -1,0 +1,89 @@
+import { Theme } from "theme.slint";
+import { Icon, Shapes } from "icons.slint";
+
+component RoundButton inherits Rectangle {
+    in property <length> size: 32px;
+    in property <color> bg: #000000b3;
+    in property <string> shape;
+    callback clicked;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.bg;
+    TouchArea { clicked => { root.clicked(); } }
+    Icon {
+        d: root.shape;
+        size: root.size * 0.5;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        fill: Theme.text;
+    }
+}
+
+export component TopBar inherits Rectangle {
+    in-out property <string> query;
+    callback search(string);
+    callback home();
+    height: Theme.topbar-height;
+
+    debounce := Timer {
+        interval: 300ms;
+        running: false;
+        triggered => {
+            debounce.running = false;
+            root.search(root.query);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        // Voltar/avancar ainda sem historico: inertes.
+        RoundButton { y: (root.height - self.height) / 2; shape: "M 10 2 L 4 8 L 10 14 L 11.5 12.5 L 7 8 L 11.5 3.5 Z"; }
+        RoundButton { y: (root.height - self.height) / 2; shape: "M 6 2 L 12 8 L 6 14 L 4.5 12.5 L 9 8 L 4.5 3.5 Z"; }
+        RoundButton { y: (root.height - self.height) / 2; size: 48px; bg: Theme.elevated; shape: Shapes.home; clicked => { root.home(); } }
+        Rectangle {
+            y: (root.height - self.height) / 2;
+            height: 48px;
+            horizontal-stretch: 1;
+            max-width: 480px;
+            border-radius: 24px;
+            background: field-hover.has-hover || input.has-focus ? Theme.highlight : Theme.elevated;
+            border-width: input.has-focus ? 2px : 0px;
+            border-color: Theme.text;
+            field-hover := TouchArea { mouse-cursor: text; }
+            Icon {
+                d: Shapes.search;
+                size: 20px;
+                x: 16px;
+                y: (parent.height - self.height) / 2;
+                fill: transparent;
+                stroke: Theme.subdued;
+                stroke-width: 1.5px;
+            }
+            if root.query == "" : Text {
+                x: 48px;
+                width: parent.width - 64px;
+                text: @tr("What do you want to play?");
+                color: Theme.subdued;
+                font-size: 16px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                x: 48px;
+                y: 0px;
+                width: parent.width - 64px;
+                height: parent.height;
+                text <=> root.query;
+                color: Theme.text;
+                font-size: 16px;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { debounce.running = false; debounce.running = true; }
+                accepted => { debounce.running = false; root.search(root.query); }
+            }
+        }
+    }
+}
