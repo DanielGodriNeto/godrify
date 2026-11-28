@@ -147,8 +147,14 @@ export component TrackList inherits Panel {
         return 32px;
     }
 
-    Flickable {
-        content-height: content.preferred-height;
+    // Altura do cabecalho (capa, acoes, titulos das colunas, status); as linhas vem logo abaixo.
+    property <length> header-h: 276px + 88px + 36px + (root.status != "" ? 40px : 0px);
+    // So as linhas visiveis existem: `slots` instancias reaproveitadas, que seguem a rolagem.
+    property <int> first: Math.max(0, Math.floor((-flick.content-y - root.header-h) / 56px));
+    property <int> slots: Math.ceil(flick.height / 56px) + 2;
+
+    flick := Flickable {
+        content-height: root.header-h + root.tracks.length * 56px + 16px;
         // Faixa de gradiente atras do cabecalho e da barra de acoes.
         Rectangle {
             y: 0px;
@@ -157,6 +163,7 @@ export component TrackList inherits Panel {
         }
         content := VerticalLayout {
             width: root.width;
+            height: root.header-h;
             alignment: start;
             Rectangle {
                 height: 276px;
@@ -235,22 +242,22 @@ export component TrackList inherits Panel {
                     }
                 }
             }
-            VerticalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                padding-bottom: 16px;
-                for t[i] in root.tracks : TrackRow {
-                    index: i + 1;
-                    track: t;
-                    playing: t.uri == root.playing-uri;
-                    selected: i == root.selected-index;
-                    show-album: root.width >= 600px;
-                    show-date: root.width >= 900px;
-                    clicked => {
-                        root.selected-index = i;
-                        root.play-track(t.uri);
-                    }
-                }
+        }
+        for slot in root.slots : TrackRow {
+            property <int> i: root.first + slot;
+            visible: i < root.tracks.length;
+            x: 8px;
+            y: root.header-h + i * 56px;
+            width: root.width - 16px;
+            index: i + 1;
+            track: root.tracks[i];
+            playing: root.tracks[i].uri == root.playing-uri;
+            selected: i == root.selected-index;
+            show-album: root.width >= 600px;
+            show-date: root.width >= 900px;
+            clicked => {
+                root.selected-index = i;
+                root.play-track(root.tracks[i].uri);
             }
         }
     }

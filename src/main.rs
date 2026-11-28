@@ -365,9 +365,9 @@ fn load_tracks(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers
                 if liked { app.set_liked_count(total as i32); }
             }
         });
-        // Capas: so as da primeira pagina vao para a rede; depois, so o que ja esta em cache.
+        // Capas de todas as paginas (o cache deduplica; 3 threads baixam).
         for u in &urls {
-            if first { covers.request(u) } else { covers.request_cached(u) }
+            covers.request(u);
         }
         offset += 50;
         if offset >= total {
