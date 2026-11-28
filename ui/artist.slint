@@ -11,6 +11,7 @@ export component ArtistView inherits Panel {
     in property <string> status;
     in property <string> playing-uri;
     in property <[TrackItem]> popular;
+    callback context(TrackItem, length, length);
     in property <[CardItem]> albums;
     callback play-artist();
     callback play-track(string);
@@ -92,6 +93,7 @@ export component ArtistView inherits Panel {
                     show-date: false;
                     clicked => { root.play-track(t.uri); }
                     open-album(id) => { root.open-album(id); }
+                    context(x, y) => { root.context(t, x, y); }
                 }
             }
             if root.popular.length > 5 : Rectangle {

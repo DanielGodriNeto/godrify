@@ -112,6 +112,10 @@ thread_local! {
     /// URI do contexto da lista aberta (`liked` = Liked Songs, que nao tem contexto na API).
     static CONTEXT: RefCell<String> = RefCell::default();
     static SHELVES: Rc<VecModel<Shelf>> = Rc::default();
+    /// Itens do menu de contexto aberto e a faixa a que ele se refere.
+    static MENU: Rc<VecModel<MenuEntry>> = Rc::default();
+    static MENU_TARGET: RefCell<Option<TrackItem>> = const { RefCell::new(None) };
+    static DEVICES: Rc<VecModel<DeviceItem>> = Rc::default();
     /// (posicao em ms no ultimo poll, instante do poll se estiver tocando) para interpolar a barra.
     static POS_CLOCK: Cell<(i32, Option<Instant>)> = const { Cell::new((0, None)) };
 }
@@ -155,6 +159,8 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_shelves(ModelRc::from(SHELVES.with(Rc::clone)));
     app.set_popular(ModelRc::from(POPULAR.with(|m| m.model.clone())));
     app.set_discography(ModelRc::from(DISCO.with(|m| m.model.clone())));
+    app.set_menu_items(ModelRc::from(MENU.with(Rc::clone)));
+    app.set_devices(ModelRc::from(DEVICES.with(Rc::clone)));
     app.set_greeting(greeting().into());
     refresh_home();
 
@@ -187,6 +193,7 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_controls(&app, &tx);
     wire_lists(&app, &tx);
     wire_nav(&app, &tx);
+    wire_menus(&app, &tx);
     let _ = tx.send(Cmd::Load("liked".into(), LOAD_GEN.load(Ordering::Relaxed)));
     CONTEXT.with(|c| *c.borrow_mut() = "liked".into());
 
@@ -284,6 +291,88 @@ fn wire_lists(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
         let uris: Vec<String> = POPULAR.with(|m| m.model.iter().map(|t| t.uri.to_string()).take(MAX_URIS).collect());
         let _ = t.send(Cmd::PlayUris(uris, uri.to_string()));
     });
+}
+
+fn entry(label: &str, action: &str) -> MenuEntry {
+    MenuEntry { label: label.into(), action: action.into() }
+}
+
+/// Entradas do menu de uma faixa; "like"/"unlike" depende de `liked`.
+fn track_entries(t: &TrackItem, liked: bool) -> Vec<MenuEntry> {
+    let like = if liked { entry("Remove from your Liked Songs", "unlike") } else { entry("Save to your Liked Songs", "like") };
+    let mut items = vec![entry("Add to queue", "queue")];
+    if !t.artist_id.is_empty() { items.push(entry("Go to artist", "artist")); }
+    if !t.album_id.is_empty() { items.push(entry("Go to album", "album")); }
+    items.extend([like, entry("Copy song link", "copy")]);
+    items
+}
+
+/// Menus de contexto (faixa e cabecalho), device picker e as acoes deles.
+fn wire_menus(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
+    let t = tx.clone();
+    app.on_track_menu(move |track| {
+        let _ = t.send(Cmd::CheckLiked(track.uri.to_string()));
+        MENU.with(|m| m.set_vec(track_entries(&track, track.liked)));
+        MENU_TARGET.with(|c| *c.borrow_mut() = Some(track));
+    });
+
+    let w = app.as_weak();
+    app.on_header_menu(move || {
+        let Some(app) = w.upgrade() else { return };
+        let first = TRACKS.with(|m| m.model.row_data(0));
+        let mut items = vec![entry("Add to queue", "queue-all")];
+        let artist = first.as_ref().filter(|t| app.get_list_album() && !t.artist_id.is_empty());
+        if artist.is_some() { items.push(entry("Go to artist", "artist")); }
+        MENU.with(|m| m.set_vec(items));
+        MENU_TARGET.with(|c| *c.borrow_mut() = first);
+    });
+
+    let (w, t) = (app.as_weak(), tx.clone());
+    app.on_menu_action(move |action| {
+        let Some(app) = w.upgrade() else { return };
+        let Some(track) = MENU_TARGET.with(|c| c.borrow().clone()) else { return };
+        let uri = track.uri.to_string();
+        match action.as_str() {
+            "queue" => { let _ = t.send(Cmd::Enqueue(vec![uri])); }
+            // ponytail: ate MAX_URIS faixas, uma chamada da API por faixa; so o que ja foi carregado.
+            "queue-all" => {
+                let uris = TRACKS.with(|m| m.model.iter().map(|t| t.uri.to_string()).take(MAX_URIS).collect());
+                let _ = t.send(Cmd::Enqueue(uris));
+            }
+            "artist" => app.invoke_navigate("artist".into(), track.artist_id),
+            "album" => app.invoke_navigate("album".into(), track.album_id),
+            "like" | "unlike" => set_liked_everywhere(&app, &t, &uri, action == "like"),
+            "copy" => copy_link(&app, &uri),
+            _ => {}
+        }
+    });
+
+    let t = tx.clone();
+    app.on_open_devices(move || { let _ = t.send(Cmd::Devices); });
+    let t = tx.clone();
+    app.on_transfer(move |id| { let _ = t.send(Cmd::Transfer(id.to_string())); });
+}
+
+/// Curtir/descurtir: atualiza as listas e o coracao do player na hora e manda o comando.
+fn set_liked_everywhere(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, uri: &str, like: bool) {
+    hold();
+    TRACKS.with(|m| {
+        for i in (0..m.model.row_count()).filter(|&i| m.model.row_data(i).is_some_and(|t| t.uri == uri)) {
+            if let Some(mut row) = m.model.row_data(i) {
+                row.liked = like;
+                m.model.set_row_data(i, row);
+            }
+        }
+    });
+    if app.get_playing_uri() == uri { app.set_now_liked(like); }
+    let _ = tx.send(Cmd::Like(uri.to_owned(), like));
+}
+
+/// Link publico da faixa na area de transferencia.
+fn copy_link(app: &App, uri: &str) {
+    let id = uri.rsplit(':').next().unwrap_or_default();
+    let result = arboard::Clipboard::new().and_then(|mut c| c.set_text(format!("https://open.spotify.com/track/{id}")));
+    if let Err(e) = result { app.set_status(format!("Couldn't copy the link: {e}").into()); }
 }
 
 /// Navegacao: abrir pagina, voltar e avancar.
@@ -402,6 +491,10 @@ enum Cmd {
     Repeat(i32),
     Like(String, bool),
     Queue,
+    Enqueue(Vec<String>),
+    CheckLiked(String),
+    Devices,
+    Transfer(String),
 }
 
 fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Covers) {
@@ -465,6 +558,23 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
                     load_queue(&sp, &ui, &covers);
                     Ok(())
                 }
+                Cmd::Enqueue(uris) => {
+                    let r = uris.iter().try_for_each(|u| spotify::enqueue(&sp, u));
+                    if QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(&sp, &ui, &covers); }
+                    r
+                }
+                Cmd::CheckLiked(uri) => {
+                    if let Some(liked) = spotify::is_liked(&sp, &uri) {
+                        let _ = ui.upgrade_in_event_loop(move |_| mark_menu_liked(&uri, liked));
+                    }
+                    Ok(())
+                }
+                Cmd::Devices => load_devices(&sp, &ui),
+                Cmd::Transfer(id) => {
+                    let r = spotify::transfer(&sp, &id);
+                    thread::sleep(Duration::from_millis(700));
+                    r.and_then(|()| load_devices(&sp, &ui))
+                }
                 Cmd::Like(uri, like) => {
                     let r = spotify::set_liked(&sp, &uri, like);
                     if r.is_ok() && uri == last_uri { liked = like; }
@@ -487,6 +597,29 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
             let _ = ui.upgrade_in_event_loop(move |app| apply_now(&app, now, liked, &covers));
         }
     }
+}
+
+/// A resposta de "esta curtida?" chega depois do menu abrir: ajusta o item se o menu ainda e dessa faixa.
+fn mark_menu_liked(uri: &str, liked: bool) {
+    let same = MENU_TARGET.with(|c| c.borrow().as_ref().is_some_and(|t| t.uri == uri));
+    if !same { return; }
+    MENU.with(|m| {
+        for i in 0..m.row_count() {
+            if matches!(m.row_data(i), Some(e) if e.action == "like" || e.action == "unlike") {
+                m.set_row_data(i, if liked { entry("Remove from your Liked Songs", "unlike") } else { entry("Save to your Liked Songs", "like") });
+            }
+        }
+    });
+}
+
+fn load_devices(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>) -> Result<(), String> {
+    let rows = spotify::devices(sp)?;
+    let _ = ui.upgrade_in_event_loop(move |app| {
+        let items = rows.into_iter().map(|d| DeviceItem { id: d.id.into(), name: d.name.into(), kind: d.kind.into(), active: d.active });
+        DEVICES.with(|m| m.set_vec(items.collect::<Vec<_>>()));
+        app.set_devices_loaded(true);
+    });
+    Ok(())
 }
 
 fn load_queue(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers) {
@@ -817,3 +950,4 @@ fn greeting() -> &'static str {
         _ => "Good evening",
     }
 }
+

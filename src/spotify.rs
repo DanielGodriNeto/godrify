@@ -65,6 +65,13 @@ pub struct ArtistData {
     pub cover_url: String,
 }
 
+pub struct DeviceRow {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub active: bool,
+}
+
 pub struct Now {
     pub row: TrackRow,
     pub playing: bool,
@@ -323,6 +330,29 @@ pub fn play_context(sp: &AuthCodePkceSpotify, uri: &str, start: Option<&str>) ->
 
 pub fn play_track(sp: &AuthCodePkceSpotify, uri: &str) -> Result<(), String> {
     play_uris(sp, &[uri.to_owned()], uri)
+}
+
+/// Adiciona uma faixa ao fim da fila do player.
+pub fn enqueue(sp: &AuthCodePkceSpotify, uri: &str) -> Result<(), String> {
+    let dev = device_id(sp);
+    sp.add_item_to_queue(track_id(uri)?, dev.as_deref()).map_err(|e| e.to_string())
+}
+
+/// Dispositivos Connect disponiveis, o ativo primeiro.
+pub fn devices(sp: &AuthCodePkceSpotify) -> Result<Vec<DeviceRow>, String> {
+    let mut rows: Vec<DeviceRow> = sp
+        .device()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter_map(|d| Some(DeviceRow { id: d.id?, name: d.name, kind: format!("{:?}", d._type), active: d.is_active }))
+        .collect();
+    rows.sort_by_key(|d| !d.active);
+    Ok(rows)
+}
+
+/// Passa a reproducao para outro dispositivo, mantendo play/pause como esta.
+pub fn transfer(sp: &AuthCodePkceSpotify, id: &str) -> Result<(), String> {
+    sp.transfer_playback(id, None).map_err(|e| e.to_string())
 }
 
 pub fn toggle(sp: &AuthCodePkceSpotify, playing: bool) -> Result<(), String> {

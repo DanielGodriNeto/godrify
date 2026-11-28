@@ -9,6 +9,18 @@ export component Icon inherits Path {
     commands: root.d;
 }
 
+// Quadrado cinza com nota musical: capa de playlist sem imagem.
+export component CoverPlaceholder inherits Rectangle {
+    background: #282828;
+    Icon {
+        d: Shapes.note;
+        size: Math.min(parent.width, parent.height) * 0.4;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        fill: #7f7f7f;
+    }
+}
+
 export global Shapes {
     out property <string> play: "M 3 1 L 14 8 L 3 15 Z";
     out property <string> pause: "M 3 1 H 7 V 15 H 3 Z M 9 1 H 13 V 15 H 9 Z";
@@ -34,4 +46,7 @@ export global Shapes {
     out property <string> more: "M 3 6.5 A 1.5 1.5 0 1 0 3 9.5 A 1.5 1.5 0 1 0 3 6.5 M 8 6.5 A 1.5 1.5 0 1 0 8 9.5 A 1.5 1.5 0 1 0 8 6.5 M 13 6.5 A 1.5 1.5 0 1 0 13 9.5 A 1.5 1.5 0 1 0 13 6.5";
     out property <string> equalizer: "M 2 8 V 14 M 6 3 V 14 M 10 6 V 14 M 14 9 V 14";
     out property <string> now-playing-view: "M 2 2 H 14 V 14 H 2 Z M 8 8 H 12 V 12 H 8 Z";
+    out property <string> note: "M 5.5 2 L 12.5 0.5 V 3.2 L 5.5 4.7 Z M 5.5 2 H 6.5 V 12 H 5.5 Z M 11.5 0.8 H 12.5 V 10.5 H 11.5 Z M 6.5 12 A 2.3 1.8 0 1 1 1.9 12 A 2.3 1.8 0 1 1 6.5 12 Z M 12.5 10.5 A 2.3 1.8 0 1 1 7.9 10.5 A 2.3 1.8 0 1 1 12.5 10.5 Z";
+    out property <string> phone: "M 4.5 1 H 11.5 V 15 H 4.5 Z M 7 12.5 H 9";
+    out property <string> speaker-box: "M 3.5 1 H 12.5 V 15 H 3.5 Z M 8 4 A 1 1 0 1 0 8 6 A 1 1 0 1 0 8 4 M 8 8 A 2.5 2.5 0 1 0 8 13 A 2.5 2.5 0 1 0 8 8";
 }

@@ -32,6 +32,8 @@ component IconButton inherits Rectangle {
     area := TouchArea { clicked => { root.clicked(); } }
 }
 
+export struct DeviceItem { id: string, name: string, kind: string, active: bool }
+
 component PlayButton inherits Rectangle {
     in property <bool> playing;
     callback clicked;
@@ -120,6 +122,15 @@ export component PlayerBar inherits Rectangle {
     callback toggle-like();
     callback open-queue();
     callback open-artist();
+    callback open-devices();
+    callback transfer(string);
+    in property <[DeviceItem]> devices;
+    in property <bool> devices-loaded;
+
+    public function show-devices() {
+        root.open-devices();
+        devices-popup.show();
+    }
 
     property <float> last-volume: 0.5;
     height: Theme.player-height;
@@ -211,7 +222,10 @@ export component PlayerBar inherits Rectangle {
             spacing: 0px;
             IconButton { shape: Shapes.now-playing-view; }
             IconButton { shape: Shapes.queue; clicked => { root.open-queue(); } }
-            IconButton { shape: Shapes.devices; }
+            dev-btn := IconButton {
+                shape: Shapes.devices;
+                clicked => { root.show-devices(); }
+            }
             IconButton {
                 shape: root.volume <= 0 ? Shapes.volume-off : (root.volume < 1.0 / 3.0 ? Shapes.volume-low : (root.volume < 2.0 / 3.0 ? Shapes.volume-medium : Shapes.volume-high));
                 clicked => {
@@ -227,6 +241,72 @@ export component PlayerBar inherits Rectangle {
                 alignment: center;
                 width: 93px;
                 Slider { live: true; value: root.volume; changed(f) => { root.set-volume(f); } }
+            }
+        }
+    }
+
+    devices-popup := PopupWindow {
+        width: 320px;
+        height: 56px + max(root.devices.length, 1) * 56px + (root.devices.length <= 1 ? 48px : 0px) + 8px;
+        x: dev-btn.absolute-position.x - root.absolute-position.x + dev-btn.width - self.width;
+        y: -self.height - 8px;
+        Rectangle {
+            background: #282828;
+            border-radius: Theme.radius-base;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000066;
+            drop-shadow-offset-y: 4px;
+            VerticalLayout {
+                padding: 4px;
+                Rectangle {
+                    height: 52px;
+                    Text {
+                        x: 12px;
+                        text: @tr("Connect to a device");
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+                for d in root.devices : Rectangle {
+                    height: 56px;
+                    border-radius: 2px;
+                    background: d-area.has-hover ? #3e3e3e : transparent;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        Icon {
+                            d: d.kind == "Computer" ? Shapes.devices : (d.kind == "Smartphone" || d.kind == "Tablet" ? Shapes.phone : Shapes.speaker-box);
+                            size: 24px;
+                            y: (parent.height - self.height) / 2;
+                            fill: transparent;
+                            stroke: d.active ? Theme.accent : Theme.text;
+                            stroke-width: 1.5px;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: d.active ? @tr("Listening on {}", d.name) : d.name;
+                                color: d.active ? Theme.accent : Theme.text;
+                                font-size: 14px;
+                                font-weight: 700;
+                                overflow: elide;
+                            }
+                            Text { text: d.kind; color: Theme.subdued; font-size: 12px; overflow: elide; }
+                        }
+                    }
+                    d-area := TouchArea { clicked => { if (!d.active) { root.transfer(d.id); } } }
+                }
+                if root.devices.length <= 1 : Text {
+                    height: 48px;
+                    text: root.devices-loaded ? @tr("No other devices found") : @tr("Looking for devices...");
+                    color: Theme.subdued;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
             }
         }
     }

@@ -2,14 +2,16 @@
 import { Theme } from "theme.slint";
 import { Sidebar, PlaylistItem } from "sidebar.slint";
 import { TrackList, TrackItem } from "tracklist.slint";
-import { PlayerBar } from "playerbar.slint";
+import { PlayerBar, DeviceItem } from "playerbar.slint";
 import { TopBar } from "topbar.slint";
 import { SearchView } from "search.slint";
 import { RightPanel } from "rightpanel.slint";
 import { ArtistView } from "artist.slint";
 import { HomeView, CardItem, Shelf } from "home.slint";
 
-export { TrackItem, PlaylistItem, CardItem, Shelf }
+export struct MenuEntry { label: string, action: string }
+
+export { TrackItem, PlaylistItem, CardItem, Shelf, DeviceItem }
 
 export component App inherits Window {
     in-out property <[TrackItem]> tracks;
@@ -76,6 +78,26 @@ export component App inherits Window {
     callback cycle-repeat();
     callback toggle-like();
     callback queue-toggled(bool);
+    in-out property <[MenuEntry]> menu-items;
+    in-out property <[DeviceItem]> devices;
+    in-out property <bool> devices-loaded;
+    callback track-menu(TrackItem);
+    callback header-menu();
+    callback menu-action(string);
+    callback open-devices();
+    callback transfer(string);
+
+    property <length> menu-x;
+    property <length> menu-y;
+    property <length> menu-h: root.menu-items.length * 40px + 8px;
+
+    // Abre o menu de contexto perto de (x, y), sem sair da janela.
+    function show-menu(x: length, y: length) {
+        root.menu-x = Math.max(0px, Math.min(x, root.width - 240px - 8px));
+        root.menu-y = Math.max(0px, Math.min(y, root.height - root.menu-h - 8px));
+        menu.show();
+    }
+
 
     title: "Godrify";
     preferred-width: 1280px;
@@ -163,8 +185,11 @@ export component App inherits Window {
                     header-color: root.list-color;
                     meta: root.list-meta;
                     album-mode: root.list-album;
+                    cover-url: root.list-cover-url;
                     open-album(id) => { root.navigate("album", id); }
                     open-artist(id) => { root.navigate("artist", id); }
+                    context(t, x, y) => { root.track-menu(t); root.show-menu(x, y); }
+                    header-menu(x, y) => { root.header-menu(); root.show-menu(x, y); }
                     play-track(uri) => { root.play-from-list(uri); }
                     play-all => { root.play-all(); }
                 }
@@ -177,6 +202,7 @@ export component App inherits Window {
                     playing-uri: root.playing-uri;
                     popular: root.popular;
                     albums: root.discography;
+                    context(t, x, y) => { root.track-menu(t); root.show-menu(x, y); }
                     play-artist => { root.play-artist(); }
                     play-track(uri) => { root.play-popular(uri); }
                     open-album(id) => { root.navigate("album", id); }
@@ -197,7 +223,11 @@ export component App inherits Window {
             }
         }
 
-        PlayerBar {
+        player := PlayerBar {
+            devices: root.devices;
+            devices-loaded: root.devices-loaded;
+            open-devices => { root.open-devices(); }
+            transfer(id) => { root.transfer(id); }
             now-title: root.now-title;
             now-artist: root.now-artist;
             playing: root.playing;
@@ -220,5 +250,44 @@ export component App inherits Window {
             open-queue => { root.queue-open = !root.queue-open; root.queue-toggled(root.queue-open); }
         }
     }
+    }
+
+    menu := PopupWindow {
+        x: root.menu-x;
+        y: root.menu-y;
+        width: 240px;
+        height: root.menu-h;
+        Rectangle {
+            background: #282828;
+            border-radius: Theme.radius-base;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000066;
+            drop-shadow-offset-y: 4px;
+            menu-fs := FocusScope {
+                init => { self.focus(); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) { menu.close(); return accept; }
+                    return reject;
+                }
+            }
+            VerticalLayout {
+                padding: 4px;
+                for item in root.menu-items : Rectangle {
+                    height: 40px;
+                    border-radius: 2px;
+                    background: item-area.has-hover ? #3e3e3e : transparent;
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text: item.label;
+                        color: Theme.text;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    item-area := TouchArea { clicked => { root.menu-action(item.action); } }
+                }
+            }
+        }
     }
 }

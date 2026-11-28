@@ -1,6 +1,6 @@
 import { Theme, TitleFit } from "theme.slint";
 import { Panel } from "panel.slint";
-import { Icon, Shapes } from "icons.slint";
+import { Icon, Shapes, CoverPlaceholder } from "icons.slint";
 
 export struct TrackItem { title: string, artist: string, uri: string, album: string, duration: string, liked: bool, cover: image, cover-url: string, album-id: string, artist-id: string }
 
@@ -13,12 +13,21 @@ export component TrackRow inherits Rectangle {
     in property <bool> show-date: true;
     in property <bool> show-cover: true;
     callback clicked;
+    property <bool> hot: area.has-hover || dots-area.has-hover;
     callback open-album(string);
     callback open-artist(string);
+    callback context(length, length);
     height: 56px;
     border-radius: Theme.radius-small;
-    background: root.selected ? Theme.track-bg : (area.has-hover ? Theme.hover : transparent);
-    area := TouchArea { clicked => { root.clicked(); } }
+    background: root.selected ? Theme.track-bg : (root.hot ? Theme.hover : transparent);
+    area := TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
     HorizontalLayout {
         x: 0px;
         padding-left: 16px;
@@ -26,9 +35,9 @@ export component TrackRow inherits Rectangle {
         spacing: 16px;
         Rectangle {
             width: 16px;
-            if root.playing && !area.has-hover : Icon { d: Shapes.equalizer; size: 16px; stroke: Theme.accent; stroke-width: 2px; }
-            if area.has-hover : Icon { d: Shapes.play; size: 12px; x: 2px; y: 2px; fill: Theme.text; }
-            if !root.playing && !area.has-hover : Text { text: root.index; color: Theme.subdued; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+            if root.playing && !root.hot : Icon { d: Shapes.equalizer; size: 16px; stroke: Theme.accent; stroke-width: 2px; }
+            if root.hot : Icon { d: Shapes.play; size: 12px; x: 2px; y: 2px; fill: Theme.text; }
+            if !root.playing && !root.hot : Text { text: root.index; color: Theme.subdued; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
         }
         Rectangle {
             horizontal-stretch: 4;
@@ -89,8 +98,8 @@ export component TrackRow inherits Rectangle {
             min-width: 0px;
         }
         Rectangle {
-            width: 120px;
-            if root.track.liked || area.has-hover : Icon {
+            width: 152px;
+            if root.track.liked || root.hot : Icon {
                 d: Shapes.heart;
                 size: 16px;
                 x: 0px;
@@ -99,7 +108,18 @@ export component TrackRow inherits Rectangle {
                 stroke: root.track.liked ? Theme.accent : Theme.subdued;
                 stroke-width: 1.5px;
             }
-            Text { width: parent.width; height: parent.height; text: root.track.duration; color: Theme.subdued; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; }
+            Text { width: parent.width - 40px; height: parent.height; text: root.track.duration; color: Theme.subdued; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; }
+            if root.hot : Rectangle {
+                x: parent.width - 32px;
+                width: 32px;
+                height: parent.height;
+                Icon { d: Shapes.more; size: 24px; x: 4px; y: (parent.height - 24px) / 2; fill: dots-area.has-hover ? Theme.text : Theme.subdued; }
+            }
+            dots-area := TouchArea {
+                x: parent.width - 32px;
+                width: 32px;
+                clicked => { root.context(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+            }
         }
     }
 }
@@ -133,8 +153,8 @@ component HeaderRow inherits Rectangle {
             Text { width: parent.width; height: parent.height; text: @tr("Date added"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
         }
         Rectangle {
-            width: 120px;
-            Icon { d: Shapes.clock; size: 16px; x: parent.width - 16px; y: (parent.height - 16px) / 2; fill: transparent; stroke: Theme.subdued; stroke-width: 1.5px; }
+            width: 152px;
+            Icon { d: Shapes.clock; size: 16px; x: parent.width - 56px; y: (parent.height - 16px) / 2; fill: transparent; stroke: Theme.subdued; stroke-width: 1.5px; }
         }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.hover; }
@@ -161,6 +181,7 @@ export component TrackList inherits Panel {
     in property <string> kind: @tr("Playlist");
     in property <bool> is-liked: true;
     in property <image> cover;
+    in property <string> cover-url;
     in property <color> header-color: #5038a0;
     in property <string> meta;
     in property <bool> album-mode;
@@ -168,6 +189,8 @@ export component TrackList inherits Panel {
     callback play-all();
     callback open-album(string);
     callback open-artist(string);
+    callback context(TrackItem, length, length);
+    callback header-menu(length, length);
     property <int> selected-index: -1;
 
     // Altura do cabecalho (capa, acoes, titulos das colunas, status); as linhas vem logo abaixo.
@@ -206,6 +229,7 @@ export component TrackList inherits Panel {
                         drop-shadow-color: #00000080;
                         clip: true;
                         if root.is-liked : Icon { d: Shapes.heart; size: 96px; x: 68px; y: 68px; fill: Theme.text; }
+                        if !root.is-liked && root.cover-url == "" : CoverPlaceholder { }
                         if !root.is-liked : Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
                     }
                     VerticalLayout {
@@ -217,6 +241,8 @@ export component TrackList inherits Panel {
                             color: Theme.text;
                             font-size: TitleFit.size(root.title, root.width - 304px);
                             font-weight: 800;
+                            wrap: word-wrap;
+                            height: Math.min(self.preferred-height, self.font-size * 2.7);
                             overflow: elide;
                         }
                         Text { text: root.meta != "" ? root.meta : @tr("{n} song" | "{n} songs" % root.count); color: Theme.text; font-size: 14px; }
@@ -237,7 +263,7 @@ export component TrackList inherits Panel {
                     Rectangle {
                         width: 32px;
                         Icon { d: Shapes.more; size: 32px; fill: more-area.has-hover ? Theme.text : Theme.subdued; }
-                        more-area := TouchArea { }
+                        more-area := TouchArea { clicked => { root.header-menu(self.absolute-position.x, self.absolute-position.y + self.height); } }
                     }
                 }
             }
@@ -280,6 +306,7 @@ export component TrackList inherits Panel {
             show-cover: !root.album-mode;
             open-album(id) => { root.open-album(id); }
             open-artist(id) => { root.open-artist(id); }
+            context(x, y) => { root.context(root.tracks[i], x, y); }
             clicked => {
                 root.selected-index = i;
                 root.play-track(root.tracks[i].uri);
