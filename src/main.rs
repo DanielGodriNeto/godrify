@@ -1,4 +1,5 @@
 mod covers;
+mod titlebar;
 mod spotify;
 
 use covers::Covers;
@@ -97,6 +98,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     thread::spawn(move || worker(weak, rx, covers));
+    titlebar::darken(app.window());
     app.run()
 }
 
