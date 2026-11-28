@@ -1,12 +1,12 @@
 // Godrify: janela principal no estilo de player escuro (sidebar, lista, barra do player).
 import { Theme } from "theme.slint";
-import { Sidebar } from "sidebar.slint";
+import { Sidebar, PlaylistItem } from "sidebar.slint";
 import { TrackList, TrackItem } from "tracklist.slint";
 import { PlayerBar } from "playerbar.slint";
 import { TopBar } from "topbar.slint";
 import { SearchView } from "search.slint";
 
-export { TrackItem }
+export { TrackItem, PlaylistItem }
 
 export component App inherits Window {
     in-out property <[TrackItem]> tracks;
@@ -23,11 +23,22 @@ export component App inherits Window {
     in-out property <image> now-cover;
     in-out property <string> now-cover-url;
     in-out property <string> playing-uri;
+    in-out property <[PlaylistItem]> playlists;
+    in-out property <int> liked-count;
+    in-out property <int> list-count;
+    in-out property <string> selected-id: "liked";
+    in-out property <string> list-title: @tr("Liked Songs");
+    in-out property <string> list-kind: @tr("Playlist");
+    in-out property <image> list-cover;
+    in-out property <string> list-cover-url;
     in-out property <[TrackItem]> search-results;
     in-out property <string> search-status;
     in-out property <string> search-query;
     in-out property <string> view: "library";
     callback play-track(string);
+    callback play-from-list(string);
+    callback play-all();
+    callback select-source(string);
     callback search(string);
     callback toggle();
     callback next();
@@ -54,7 +65,14 @@ export component App inherits Window {
             spacing: Theme.gap;
             Sidebar {
                 width: Theme.sidebar-width;
-                select(id) => { if id == "liked" { root.view = "library"; } }
+                playlists: root.playlists;
+                liked-count: root.liked-count;
+                selected-id: root.selected-id;
+                select(id) => {
+                    root.selected-id = id;
+                    root.view = "library";
+                    root.select-source(id);
+                }
             }
             VerticalLayout {
                 spacing: 0px;
@@ -69,7 +87,14 @@ export component App inherits Window {
                 if root.view == "library" : TrackList {
                     tracks: root.tracks;
                     status: root.status;
-                    play-track(uri) => { root.play-track(uri); }
+                    playing-uri: root.playing-uri;
+                    count: root.list-count;
+                    title: root.list-title;
+                    kind: root.list-kind;
+                    is-liked: root.selected-id == "liked";
+                    cover: root.list-cover;
+                    play-track(uri) => { root.play-from-list(uri); }
+                    play-all => { root.play-all(); }
                 }
                 if root.view == "search" : SearchView {
                     results: root.search-results;

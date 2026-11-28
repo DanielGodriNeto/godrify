@@ -12,6 +12,8 @@ type Cache = Arc<Mutex<HashMap<String, SharedPixelBuffer<Rgba8Pixel>>>>;
 #[derive(Clone)]
 pub struct Covers {
     tx: mpsc::Sender<String>,
+    cache: Cache,
+    on_ready: Arc<dyn Fn(String, SharedPixelBuffer<Rgba8Pixel>) + Send + Sync>,
 }
 
 fn fetch(url: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
@@ -27,7 +29,7 @@ impl Covers {
         let (tx, rx) = mpsc::channel::<String>();
         let rx = Arc::new(Mutex::new(rx));
         let cache: Cache = Arc::default();
-        let on_ready = Arc::new(on_ready);
+        let on_ready: Arc<dyn Fn(String, SharedPixelBuffer<Rgba8Pixel>) + Send + Sync> = Arc::new(on_ready);
         for _ in 0..3 {
             let (rx, cache, on_ready) = (rx.clone(), cache.clone(), on_ready.clone());
             thread::spawn(move || {
@@ -40,7 +42,15 @@ impl Covers {
                 }
             });
         }
-        Covers { tx }
+        Covers { tx, cache, on_ready }
+    }
+
+    /// So entrega se a capa ja esta no cache (sem rede): preenche linhas que chegaram depois.
+    pub fn request_cached(&self, url: &str) {
+        let hit = self.cache.lock().unwrap().get(url).cloned();
+        if let Some(buf) = hit {
+            (self.on_ready)(url.to_owned(), buf);
+        }
     }
 
     pub fn request(&self, url: &str) {

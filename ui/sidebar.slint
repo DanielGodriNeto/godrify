@@ -3,7 +3,7 @@ import { Panel } from "panel.slint";
 import { Icon, Shapes } from "icons.slint";
 import { ListView } from "std-widgets.slint";
 
-export struct PlaylistItem { id: string, name: string, subtitle: string }
+export struct PlaylistItem { id: string, name: string, subtitle: string, cover: image, cover-url: string, total: int }
 
 component Chip inherits Rectangle {
     in property <string> label;
@@ -28,6 +28,7 @@ component LibraryRow inherits Rectangle {
     in property <string> subtitle;
     in property <bool> liked;
     in property <bool> selected;
+    in property <image> cover;
     callback clicked();
     height: 64px;
     border-radius: 6px;
@@ -43,6 +44,8 @@ component LibraryRow inherits Rectangle {
             background: root.liked
                 ? @linear-gradient(135deg, #450af5 0%, #c4efd9 100%)
                 : Theme.background-highlight;
+            clip: true;
+            if !root.liked: Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
             if root.liked: Icon {
                 d: Shapes.heart;
                 size: 20px;
@@ -133,6 +136,7 @@ export component Sidebar inherits Rectangle {
                 vertical-stretch: 1;
                 for i in root.show-playlists ? root.playlists.length + 1 : 0: LibraryRow {
                     liked: i == 0;
+                    cover: root.playlists[i - 1].cover;
                     name: i == 0 ? @tr("Liked Songs") : root.playlists[i - 1].name;
                     subtitle: i == 0 ? @tr("Playlist • {} songs", root.liked-count) : root.playlists[i - 1].subtitle;
                     selected: root.selected-id == (i == 0 ? "liked" : root.playlists[i - 1].id);
