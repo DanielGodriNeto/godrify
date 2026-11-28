@@ -57,6 +57,26 @@ export component App inherits Window {
     background: Theme.base;
     default-font-family: "Segoe UI";
 
+    init => { fs.focus(); }
+
+    fs := FocusScope {
+      key-pressed(e) => {
+        // Atalhos globais. Texto digitado na busca nao chega aqui (o TextInput consome).
+        if (e.text == Key.Escape) { fs.focus(); return accept; }
+        if (e.modifiers.control) {
+            if (e.text == Key.RightArrow) { root.next(); return accept; }
+            if (e.text == Key.LeftArrow) { root.previous(); return accept; }
+            if (e.text == Key.UpArrow) { root.set-volume(Math.min(1.0, root.volume + 0.1)); return accept; }
+            if (e.text == Key.DownArrow) { root.set-volume(Math.max(0.0, root.volume - 0.1)); return accept; }
+            if (e.text == "s") { root.toggle-shuffle(); return accept; }
+            if (e.text == "r") { root.cycle-repeat(); return accept; }
+            if (e.text == "l") { topbar.focus-search(); return accept; }
+        } else if (e.text == " ") {
+            root.toggle();
+            return accept;
+        }
+        return reject;
+      }
     VerticalLayout {
         padding: Theme.gap;
         spacing: Theme.gap;
@@ -76,7 +96,7 @@ export component App inherits Window {
             }
             VerticalLayout {
                 spacing: 0px;
-                TopBar {
+                topbar := TopBar {
                     query <=> root.search-query;
                     search(q) => {
                         root.view = q == "" ? "library" : "search";
@@ -125,5 +145,6 @@ export component App inherits Window {
             cycle-repeat => { root.cycle-repeat(); }
             toggle-like => { root.toggle-like(); }
         }
+    }
     }
 }

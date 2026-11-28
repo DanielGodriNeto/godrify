@@ -26,6 +26,8 @@ export component TopBar inherits Rectangle {
     callback home();
     height: Theme.topbar-height;
 
+    public function focus-search() { input.focus(); }
+
     debounce := Timer {
         interval: 300ms;
         running: false;
