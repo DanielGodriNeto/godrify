@@ -1,0 +1,21 @@
+// Icones desenhados com Path (sem assets externos).
+export component Icon inherits Path {
+    in property <string> d;
+    in property <length> size: 16px;
+    width: root.size;
+    height: root.size;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    commands: root.d;
+}
+
+export global Shapes {
+    out property <string> play: "M 3 1 L 14 8 L 3 15 Z";
+    out property <string> pause: "M 3 1 H 7 V 15 H 3 Z M 9 1 H 13 V 15 H 9 Z";
+    out property <string> next: "M 2 2 L 11 8 L 2 14 Z M 12 2 H 14 V 14 H 12 Z";
+    out property <string> previous: "M 14 2 L 5 8 L 14 14 Z M 2 2 H 4 V 14 H 2 Z";
+    out property <string> home: "M 1 8 L 8 1.5 L 15 8 V 15 H 10 V 10 H 6 V 15 H 1 Z";
+    out property <string> search: "M 7 1.5 A 5.5 5.5 0 1 0 7 12.5 A 5.5 5.5 0 1 0 7 1.5 M 11 11 L 15 15";
+    out property <string> speaker: "M 1 6 H 4 L 9 2 V 14 L 4 10 H 1 Z M 11.5 5 A 4 4 0 0 1 11.5 11";
+    out property <string> clock: "M 8 1.5 A 6.5 6.5 0 1 0 8 14.5 A 6.5 6.5 0 1 0 8 1.5 M 8 4 V 8 L 11 10";
+}

@@ -1,0 +1,84 @@
+import { Theme } from "theme.slint";
+import { ListView } from "std-widgets.slint";
+import { Panel } from "panel.slint";
+import { Icon, Shapes } from "icons.slint";
+
+export struct TrackItem { title: string, artist: string, uri: string }
+
+component TrackRow inherits Rectangle {
+    in property <int> index;
+    in property <TrackItem> track;
+    callback clicked;
+    height: 56px;
+    border-radius: Theme.radius-small;
+    background: area.has-hover ? Theme.hover : transparent;
+    area := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        Text { width: 16px; text: root.index; color: Theme.subdued; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            Text { text: root.track.title; color: Theme.text; font-size: 16px; overflow: elide; }
+            Text { text: root.track.artist; color: Theme.subdued; font-size: 14px; overflow: elide; }
+        }
+    }
+}
+
+component HeaderRow inherits Rectangle {
+    height: 36px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        Text { width: 16px; text: "#"; color: Theme.subdued; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: @tr("Title"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+        Icon { d: Shapes.clock; size: 16px; y: (parent.height - self.height) / 2; fill: transparent; stroke: Theme.subdued; stroke-width: 1.5px; }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.hover; }
+}
+
+export component TrackList inherits Panel {
+    in property <[TrackItem]> tracks;
+    in property <string> status;
+    callback play-track(string);
+    VerticalLayout {
+        Rectangle {
+            height: Theme.topbar-height;
+            Text {
+                x: 24px;
+                text: @tr("Liked Songs");
+                color: Theme.text;
+                font-size: 24px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            HeaderRow { }
+            if root.status != "" : Rectangle {
+                height: 40px;
+                Text {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    text: root.status;
+                    color: Theme.subdued;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            ListView {
+                for t[i] in root.tracks : TrackRow {
+                    index: i + 1;
+                    track: t;
+                    clicked => { root.play-track(t.uri); }
+                }
+            }
+        }
+    }
+}

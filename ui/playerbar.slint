@@ -1,0 +1,90 @@
+import { Theme } from "theme.slint";
+import { Icon, Shapes } from "icons.slint";
+
+component RoundButton inherits Rectangle {
+    in property <string> shape;
+    in property <bool> primary;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: root.primary ? Theme.text : transparent;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.shape;
+        size: root.primary ? 14px : 12px;
+        fill: root.primary ? Theme.panel : (area.has-hover ? Theme.text : Theme.subdued);
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+component TimeLabel inherits Text {
+    text: "0:00";
+    color: Theme.subdued;
+    font-size: 11px;
+    width: 40px;
+    vertical-alignment: center;
+}
+
+component ProgressBar inherits Rectangle {
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.track-bg;
+    Rectangle { x: 0; width: 0px; border-radius: 2px; background: Theme.text; }
+}
+
+export component PlayerBar inherits Rectangle {
+    in property <string> now-title;
+    in property <string> now-artist;
+    in property <bool> playing;
+    callback toggle();
+    callback next();
+    callback previous();
+    height: Theme.player-height;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        HorizontalLayout {
+            horizontal-stretch: 3;
+            spacing: 12px;
+            alignment: start;
+            Rectangle { width: 56px; height: 56px; border-radius: Theme.radius-small; background: Theme.elevated; }
+            VerticalLayout {
+                alignment: center;
+                Text { text: root.now-title == "" ? @tr("Nothing playing") : root.now-title; color: Theme.text; font-size: 14px; overflow: elide; }
+                Text { text: root.now-artist; color: Theme.subdued; font-size: 12px; overflow: elide; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 4;
+            max-width: 722px;
+            alignment: center;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                RoundButton { shape: Shapes.previous; clicked => { root.previous(); } }
+                RoundButton { shape: root.playing ? Shapes.pause : Shapes.play; primary: true; clicked => { root.toggle(); } }
+                RoundButton { shape: Shapes.next; clicked => { root.next(); } }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                TimeLabel { horizontal-alignment: right; }
+                VerticalLayout { alignment: center; ProgressBar { } }
+                TimeLabel { horizontal-alignment: left; }
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 3;
+            alignment: end;
+            spacing: 8px;
+            Icon { d: Shapes.speaker; size: 16px; y: (parent.height - self.height) / 2; fill: Theme.subdued; stroke: Theme.subdued; stroke-width: 1.5px; }
+            VerticalLayout {
+                alignment: center;
+                width: 100px;
+                ProgressBar { }
+            }
+        }
+    }
+}
