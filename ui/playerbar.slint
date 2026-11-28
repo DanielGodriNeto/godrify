@@ -137,7 +137,7 @@ export component PlayerBar inherits Rectangle {
             min-width: 180px;
             spacing: 12px;
             alignment: start;
-            Rectangle {
+            if root.now-title != "" : Rectangle {
                 width: 56px;
                 height: 56px;
                 border-radius: Theme.radius-small;
@@ -147,7 +147,7 @@ export component PlayerBar inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                Text { text: root.now-title == "" ? @tr("Nothing playing") : root.now-title; color: Theme.text; font-size: Theme.font-small; overflow: elide; }
+                Text { text: root.now-title; color: Theme.text; font-size: Theme.font-small; overflow: elide; }
                 Rectangle {
                     height: 16px;
                     preferred-width: artist-text.preferred-width;
@@ -162,7 +162,7 @@ export component PlayerBar inherits Rectangle {
                     artist-area := TouchArea { width: min(artist-text.preferred-width, parent.width); clicked => { root.open-artist(); } }
                 }
             }
-            VerticalLayout {
+            if root.now-title != "" : VerticalLayout {
                 alignment: center;
                 IconButton {
                     shape: root.liked ? Shapes.heart-filled : Shapes.heart;
