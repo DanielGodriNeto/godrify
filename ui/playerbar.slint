@@ -119,6 +119,7 @@ export component PlayerBar inherits Rectangle {
     callback cycle-repeat();
     callback toggle-like();
     callback open-queue();
+    callback open-artist();
 
     property <float> last-volume: 0.5;
     height: Theme.player-height;
@@ -147,7 +148,19 @@ export component PlayerBar inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 Text { text: root.now-title == "" ? @tr("Nothing playing") : root.now-title; color: Theme.text; font-size: Theme.font-small; overflow: elide; }
-                Text { text: root.now-artist; color: Theme.subdued; font-size: Theme.font-marginal; overflow: elide; }
+                Rectangle {
+                    height: 16px;
+                    preferred-width: artist-text.preferred-width;
+                    artist-text := Text {
+                        x: 0px;
+                        width: parent.width;
+                        text: root.now-artist;
+                        color: artist-area.has-hover ? Theme.text : Theme.subdued;
+                        font-size: Theme.font-marginal;
+                        overflow: elide;
+                    }
+                    artist-area := TouchArea { width: min(artist-text.preferred-width, parent.width); clicked => { root.open-artist(); } }
+                }
             }
             VerticalLayout {
                 alignment: center;

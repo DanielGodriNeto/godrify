@@ -1,0 +1,120 @@
+import { Theme, TitleFit } from "theme.slint";
+import { Panel } from "panel.slint";
+import { TrackItem, TrackRow, PlayButton } from "tracklist.slint";
+import { CardItem, ShelfSection } from "home.slint";
+
+export component ArtistView inherits Panel {
+    in property <string> name;
+    in property <string> followers;
+    in property <image> cover;
+    in property <string> status;
+    in property <string> playing-uri;
+    in property <[TrackItem]> popular;
+    in property <[CardItem]> albums;
+    callback play-artist();
+    callback play-track(string);
+    callback open-album(string);
+    property <bool> expanded;
+    property <int> shown: root.expanded ? 10 : 5;
+    property <length> banner-h: 340px;
+
+    Flickable {
+        width: root.width;
+        height: root.height;
+        content-height: page.preferred-height;
+        page := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            alignment: start;
+            Rectangle {
+                height: root.banner-h;
+                background: @linear-gradient(180deg, #3a3a3a 0%, Theme.panel 100%);
+                clip: true;
+                Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+                Rectangle { background: @linear-gradient(180deg, #00000000 0%, #00000040 40%, #000000b0 100%); }
+                VerticalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    padding: 24px;
+                    spacing: 8px;
+                    alignment: end;
+                    Text {
+                        text: root.name;
+                        color: Theme.text;
+                        font-size: TitleFit.size(root.name, root.width - 48px);
+                        font-weight: 800;
+                        overflow: elide;
+                    }
+                    if root.followers != "" : Text { text: root.followers; color: Theme.text; font-size: 16px; }
+                }
+            }
+            Rectangle {
+                height: 88px;
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    alignment: start;
+                    PlayButton {
+                        y: 16px;
+                        clicked => { root.play-artist(); }
+                    }
+                }
+            }
+            if root.status != "" : Rectangle {
+                height: 40px;
+                Text { x: 24px; text: root.status; color: Theme.subdued; font-size: 13px; vertical-alignment: center; }
+            }
+            if root.popular.length > 0 : Rectangle {
+                height: 48px;
+                Text {
+                    x: 24px;
+                    text: @tr("Popular");
+                    color: Theme.text;
+                    font-size: Theme.font-title-small;
+                    font-weight: Theme.font-weight-bold;
+                    vertical-alignment: center;
+                }
+            }
+            VerticalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                for t[i] in root.popular : TrackRow {
+                    visible: i < root.shown;
+                    height: i < root.shown ? 56px : 0px;
+                    index: i + 1;
+                    track: t;
+                    playing: t.uri == root.playing-uri;
+                    show-album: false;
+                    show-date: false;
+                    clicked => { root.play-track(t.uri); }
+                    open-album(id) => { root.open-album(id); }
+                }
+            }
+            if root.popular.length > 5 : Rectangle {
+                height: 48px;
+                Text {
+                    x: 24px;
+                    text: root.expanded ? @tr("Show less") : @tr("See more");
+                    color: more-area.has-hover ? Theme.text : Theme.subdued;
+                    font-size: Theme.font-small;
+                    font-weight: Theme.font-weight-bold;
+                    vertical-alignment: center;
+                }
+                more-area := TouchArea { clicked => { root.expanded = !root.expanded; } }
+            }
+            if root.albums.length > 0 : VerticalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 16px;
+                padding-bottom: 32px;
+                ShelfSection {
+                    shelf: { title: @tr("Discography"), items: root.albums };
+                    item-open(id, kind) => { root.open-album(id); }
+                }
+            }
+        }
+    }
+}

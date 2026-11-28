@@ -1,17 +1,20 @@
-import { Theme } from "theme.slint";
+import { Theme, TitleFit } from "theme.slint";
 import { Panel } from "panel.slint";
 import { Icon, Shapes } from "icons.slint";
 
-export struct TrackItem { title: string, artist: string, uri: string, album: string, duration: string, liked: bool, cover: image, cover-url: string }
+export struct TrackItem { title: string, artist: string, uri: string, album: string, duration: string, liked: bool, cover: image, cover-url: string, album-id: string, artist-id: string }
 
-component TrackRow inherits Rectangle {
+export component TrackRow inherits Rectangle {
     in property <int> index;
     in property <TrackItem> track;
     in property <bool> playing;
     in property <bool> selected;
     in property <bool> show-album: true;
     in property <bool> show-date: true;
+    in property <bool> show-cover: true;
     callback clicked;
+    callback open-album(string);
+    callback open-artist(string);
     height: 56px;
     border-radius: Theme.radius-small;
     background: root.selected ? Theme.track-bg : (area.has-hover ? Theme.hover : transparent);
@@ -34,7 +37,7 @@ component TrackRow inherits Rectangle {
             HorizontalLayout {
                 spacing: 12px;
                 alignment: start;
-                Rectangle {
+                if root.show-cover : Rectangle {
                     width: 40px;
                     height: 40px;
                     y: (56px - 40px) / 2;
@@ -46,7 +49,19 @@ component TrackRow inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     Text { text: root.track.title; color: root.playing ? Theme.accent : Theme.text; font-size: 16px; overflow: elide; }
-                    Text { text: root.track.artist; color: Theme.subdued; font-size: 14px; overflow: elide; }
+                    Rectangle {
+                        height: 20px;
+                        preferred-width: artist-text.preferred-width;
+                        artist-text := Text {
+                            x: 0px;
+                            width: parent.width;
+                            text: root.track.artist;
+                            color: artist-area.has-hover ? Theme.text : Theme.subdued;
+                            font-size: 14px;
+                            overflow: elide;
+                        }
+                        artist-area := TouchArea { width: min(artist-text.preferred-width, parent.width); clicked => { root.open-artist(root.track.artist-id); } }
+                    }
                 }
             }
         }
@@ -54,7 +69,19 @@ component TrackRow inherits Rectangle {
             horizontal-stretch: 3;
             preferred-width: 0px;
             min-width: 0px;
-            Text { width: parent.width; height: parent.height; text: root.track.album; color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
+            Rectangle {
+                album-text := Text {
+                    x: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.track.album;
+                    color: album-area.has-hover ? Theme.text : Theme.subdued;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                album-area := TouchArea { width: min(album-text.preferred-width, parent.width); clicked => { root.open-album(root.track.album-id); } }
+            }
         }
         if root.show-date : Rectangle {
             horizontal-stretch: 2;
@@ -113,7 +140,7 @@ component HeaderRow inherits Rectangle {
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.hover; }
 }
 
-component PlayButton inherits Rectangle {
+export component PlayButton inherits Rectangle {
     callback clicked;
     width: 56px;
     height: 56px;
@@ -134,18 +161,13 @@ export component TrackList inherits Panel {
     in property <string> kind: @tr("Playlist");
     in property <bool> is-liked: true;
     in property <image> cover;
+    in property <string> meta;
+    in property <bool> album-mode;
     callback play-track(string);
     callback play-all();
+    callback open-album(string);
+    callback open-artist(string);
     property <int> selected-index: -1;
-
-    // Como o Spotify: reduz a fonte (96/72/48/32) ate o titulo caber, so entao corta.
-    pure function title-size(t: string, avail: length) -> length {
-        // ~0.6 em de largura media por caractere em peso 800
-        if (t.character-count * 96px * 0.6 <= avail) { return 96px; }
-        if (t.character-count * 72px * 0.6 <= avail) { return 72px; }
-        if (t.character-count * 48px * 0.6 <= avail) { return 48px; }
-        return 32px;
-    }
 
     // Altura do cabecalho (capa, acoes, titulos das colunas, status); as linhas vem logo abaixo.
     property <length> header-h: 276px + 88px + 36px + (root.status != "" ? 40px : 0px);
@@ -192,11 +214,11 @@ export component TrackList inherits Panel {
                         Text {
                             text: root.title;
                             color: Theme.text;
-                            font-size: root.title-size(root.title, root.width - 304px);
+                            font-size: TitleFit.size(root.title, root.width - 304px);
                             font-weight: 800;
                             overflow: elide;
                         }
-                        Text { text: @tr("{n} song" | "{n} songs" % root.count); color: Theme.text; font-size: 14px; }
+                        Text { text: root.meta != "" ? root.meta : @tr("{n} song" | "{n} songs" % root.count); color: Theme.text; font-size: 14px; }
                     }
                 }
             }
@@ -224,8 +246,8 @@ export component TrackList inherits Panel {
                     padding-left: 8px;
                     padding-right: 8px;
                     HeaderRow {
-                        show-album: root.width >= 600px;
-                        show-date: root.width >= 900px;
+                        show-album: !root.album-mode && root.width >= 600px;
+                        show-date: !root.album-mode && root.width >= 900px;
                     }
                     if root.status != "" : Rectangle {
                         height: 40px;
@@ -252,8 +274,11 @@ export component TrackList inherits Panel {
             track: root.tracks[i];
             playing: root.tracks[i].uri == root.playing-uri;
             selected: i == root.selected-index;
-            show-album: root.width >= 600px;
-            show-date: root.width >= 900px;
+            show-album: !root.album-mode && root.width >= 600px;
+            show-date: !root.album-mode && root.width >= 900px;
+            show-cover: !root.album-mode;
+            open-album(id) => { root.open-album(id); }
+            open-artist(id) => { root.open-artist(id); }
             clicked => {
                 root.selected-index = i;
                 root.play-track(root.tracks[i].uri);

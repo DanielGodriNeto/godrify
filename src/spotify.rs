@@ -3,7 +3,7 @@
 use rspotify::{
     AuthCodePkceSpotify, Config, Credentials, OAuth,
     model::{
-        FullTrack, Image, LibraryId, Offset, PlayContextId, PlayableId, PlayableItem, PlaylistId, RepeatState, SearchResult,
+        AlbumId, ArtistId, FullTrack, Image, LibraryId, Offset, PlayContextId, PlayableId, PlayableItem, PlaylistId, RepeatState, SearchResult,
         SearchType, TrackId,
     },
     prelude::*,
@@ -23,6 +23,8 @@ pub struct TrackRow {
     pub artist: String,
     pub uri: String,
     pub album: String,
+    pub album_id: String,
+    pub artist_id: String,
     pub duration_ms: u64,
     pub cover_url: String,
 }
@@ -38,6 +40,28 @@ pub struct PlaylistRow {
 pub struct ArtistRow {
     pub id: String,
     pub name: String,
+    pub cover_url: String,
+}
+
+pub struct AlbumData {
+    pub name: String,
+    pub artist: String,
+    pub year: String,
+    pub cover_url: String,
+    pub rows: Vec<TrackRow>,
+}
+
+pub struct AlbumRow {
+    pub id: String,
+    pub name: String,
+    pub year: String,
+    pub kind: String,
+    pub cover_url: String,
+}
+
+pub struct ArtistData {
+    pub name: String,
+    pub followers: Option<u64>,
     pub cover_url: String,
 }
 
@@ -129,15 +153,29 @@ fn wait_for_code() -> Result<String, String> {
     }
 }
 
-/// Menor imagem com largura >= 64px (senao a primeira).
-fn pick_cover(images: impl Iterator<Item = (String, u32)>) -> String {
+/// Menor imagem com largura >= `min_w` (senao a maior; sem largura conhecida, a primeira).
+fn pick_min(images: impl Iterator<Item = (String, u32)>, min_w: u32) -> String {
     let all: Vec<_> = images.collect();
     all.iter()
-        .filter(|(_, w)| *w >= 64)
+        .filter(|(_, w)| *w >= min_w)
         .min_by_key(|(_, w)| *w)
-        .or(all.first())
+        .or(all.iter().max_by_key(|(_, w)| *w))
         .map(|(u, _)| u.clone())
         .unwrap_or_default()
+}
+
+/// Capa pequena (linhas de lista).
+fn pick_cover(images: impl Iterator<Item = (String, u32)>) -> String {
+    pick_min(images, 64)
+}
+
+/// Capa de ~300px para cards e cabecalhos (a de 64px fica borrada).
+fn pick_large(images: impl Iterator<Item = (String, u32)>) -> String {
+    pick_min(images, 300)
+}
+
+fn json_images(v: &serde_json::Value) -> impl Iterator<Item = (String, u32)> + '_ {
+    v.as_array().into_iter().flatten().filter_map(|i| Some((i["url"].as_str()?.to_owned(), i["width"].as_u64().unwrap_or(0) as u32)))
 }
 
 fn cover_of(images: &[Image]) -> String {
@@ -148,8 +186,10 @@ fn row_from_track(t: FullTrack) -> Option<TrackRow> {
     Some(TrackRow {
         title: t.name,
         artist: t.artists.first()?.name.clone(),
+        artist_id: t.artists.first()?.id.as_ref().map(|i| i.id().to_owned()).unwrap_or_default(),
         uri: t.id?.uri(),
         album: t.album.name,
+        album_id: t.album.id.map(|i| i.id().to_owned()).unwrap_or_default(),
         duration_ms: t.duration.num_milliseconds().max(0) as u64,
         cover_url: cover_of(&t.album.images),
     })
@@ -157,16 +197,14 @@ fn row_from_track(t: FullTrack) -> Option<TrackRow> {
 
 /// Spotify dropped fields rspotify expects, so items often arrive as raw JSON.
 fn row_from_json(v: &serde_json::Value) -> Option<TrackRow> {
-    let images = v["album"]["images"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|i| Some((i["url"].as_str()?.to_owned(), i["width"].as_u64().unwrap_or(0) as u32)));
+    let images = json_images(&v["album"]["images"]);
     Some(TrackRow {
         title: v["name"].as_str()?.to_owned(),
         artist: v["artists"][0]["name"].as_str().or_else(|| v["show"]["name"].as_str()).unwrap_or_default().to_owned(),
         uri: v["uri"].as_str().unwrap_or_default().to_owned(),
+        artist_id: v["artists"][0]["id"].as_str().unwrap_or_default().to_owned(),
         album: v["album"]["name"].as_str().unwrap_or_default().to_owned(),
+        album_id: v["album"]["id"].as_str().unwrap_or_default().to_owned(),
         duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
         cover_url: pick_cover(images),
     })
@@ -227,7 +265,7 @@ pub fn playlists_page(sp: &AuthCodePkceSpotify, offset: u32) -> Result<(Vec<Play
             id: p.id.id().to_owned(),
             name: p.name,
             owner: p.owner.display_name.unwrap_or_else(|| p.owner.id.id().to_owned()),
-            cover_url: cover_of(&p.images),
+            cover_url: pick_large(p.images.iter().map(|i| (i.url.clone(), i.width.unwrap_or(0)))),
             total: p.items.total,
         })
         .collect();
@@ -264,12 +302,23 @@ pub fn play_uris(sp: &AuthCodePkceSpotify, uris: &[String], start: &str) -> Resu
     sp.start_uris_playback(ids, Some(&dev), Some(Offset::Uri(start.to_owned())), None).map_err(|e| e.to_string())
 }
 
-/// Toca uma playlist (opcionalmente a partir de uma faixa).
-pub fn play_playlist(sp: &AuthCodePkceSpotify, id: &str, start: Option<&str>) -> Result<(), String> {
-    let pid = PlaylistId::from_id(id).map_err(|e| e.to_string())?.into_static();
+fn context_id(uri: &str) -> Result<PlayContextId<'static>, String> {
+    let err = |e: rspotify::model::IdError| e.to_string();
+    if uri.starts_with("spotify:album:") {
+        Ok(PlayContextId::Album(AlbumId::from_uri(uri).map_err(err)?.into_static()))
+    } else if uri.starts_with("spotify:artist:") {
+        Ok(PlayContextId::Artist(ArtistId::from_uri(uri).map_err(err)?.into_static()))
+    } else {
+        Ok(PlayContextId::Playlist(PlaylistId::from_uri(uri).map_err(err)?.into_static()))
+    }
+}
+
+/// Toca um contexto (`spotify:playlist|album|artist:id`), opcionalmente a partir de uma faixa.
+pub fn play_context(sp: &AuthCodePkceSpotify, uri: &str, start: Option<&str>) -> Result<(), String> {
+    let ctx = context_id(uri)?;
     let dev = device_id(sp).ok_or("Open the Spotify app first")?;
     let offset = start.map(|u| Offset::Uri(u.to_owned()));
-    sp.start_context_playback(PlayContextId::Playlist(pid), Some(&dev), offset, None).map_err(|e| e.to_string())
+    sp.start_context_playback(ctx, Some(&dev), offset, None).map_err(|e| e.to_string())
 }
 
 pub fn play_track(sp: &AuthCodePkceSpotify, uri: &str) -> Result<(), String> {
@@ -345,8 +394,8 @@ pub fn now_playing(sp: &AuthCodePkceSpotify) -> Option<Now> {
 }
 
 /// GET cru da Web API como JSON (os modelos do rspotify quebram quando o Spotify tira campos).
-fn get_json(sp: &AuthCodePkceSpotify, path: &str, limit: &str) -> Result<serde_json::Value, String> {
-    let params = std::collections::HashMap::from([("limit", limit)]);
+fn get_json(sp: &AuthCodePkceSpotify, path: &str, params: &[(&str, &str)]) -> Result<serde_json::Value, String> {
+    let params = params.iter().copied().collect();
     let body = sp.api_get(path, &params).map_err(|e| e.to_string())?;
     serde_json::from_str(&body).map_err(|e| e.to_string())
 }
@@ -359,10 +408,11 @@ pub fn liked_total(sp: &AuthCodePkceSpotify) -> Result<u32, String> {
 
 /// Ultimas faixas ouvidas, sem repetir a mesma faixa.
 pub fn recently_played(sp: &AuthCodePkceSpotify) -> Result<Vec<TrackRow>, String> {
-    let v = get_json(sp, "me/player/recently-played", "20")?;
+    let v = get_json(sp, "me/player/recently-played", &[("limit", "20")])?;
     let mut rows: Vec<TrackRow> = Vec::new();
     for item in v["items"].as_array().into_iter().flatten() {
-        let Some(row) = row_from_json(&item["track"]) else { continue };
+        let Some(mut row) = row_from_json(&item["track"]) else { continue };
+        row.cover_url = pick_large(json_images(&item["track"]["album"]["images"]));
         if !row.uri.is_empty() && !rows.iter().any(|r| r.uri == row.uri) {
             rows.push(row);
         }
@@ -372,19 +422,82 @@ pub fn recently_played(sp: &AuthCodePkceSpotify) -> Result<Vec<TrackRow>, String
 
 /// Artistas mais ouvidos do usuario.
 pub fn top_artists(sp: &AuthCodePkceSpotify) -> Result<Vec<ArtistRow>, String> {
-    let v = get_json(sp, "me/top/artists", "20")?;
+    let v = get_json(sp, "me/top/artists", &[("limit", "20")])?;
     let rows = v["items"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|a| {
-            let images = a["images"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|i| Some((i["url"].as_str()?.to_owned(), i["width"].as_u64().unwrap_or(0) as u32)));
-            Some(ArtistRow { id: a["id"].as_str()?.to_owned(), name: a["name"].as_str()?.to_owned(), cover_url: pick_cover(images) })
+            Some(ArtistRow { id: a["id"].as_str()?.to_owned(), name: a["name"].as_str()?.to_owned(), cover_url: pick_large(json_images(&a["images"])) })
         })
         .collect();
     Ok(rows)
+}
+
+fn year_of(v: &serde_json::Value) -> String {
+    v["release_date"].as_str().unwrap_or_default().chars().take(4).collect()
+}
+
+/// Album com suas faixas (ate 50; albuns maiores ficam cortados).
+/// ponytail: sem paginar `albums/{id}/tracks`; paginar se algum album passar de 50 faixas.
+pub fn album(sp: &AuthCodePkceSpotify, id: &str) -> Result<AlbumData, String> {
+    let v = get_json(sp, &format!("albums/{id}"), &[])?;
+    let (name, artist) = (v["name"].as_str().unwrap_or_default(), v["artists"][0]["name"].as_str().unwrap_or_default());
+    let rows = v["tracks"]["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            Some(TrackRow {
+                title: t["name"].as_str()?.to_owned(),
+                artist: t["artists"][0]["name"].as_str().unwrap_or(artist).to_owned(),
+                artist_id: t["artists"][0]["id"].as_str().unwrap_or_default().to_owned(),
+                uri: t["uri"].as_str()?.to_owned(),
+                album: name.to_owned(),
+                album_id: id.to_owned(),
+                duration_ms: t["duration_ms"].as_u64().unwrap_or(0),
+                cover_url: String::new(),
+            })
+        })
+        .collect();
+    Ok(AlbumData { name: name.to_owned(), artist: artist.to_owned(), year: year_of(&v), cover_url: pick_large(json_images(&v["images"])), rows })
+}
+
+pub fn artist(sp: &AuthCodePkceSpotify, id: &str) -> Result<ArtistData, String> {
+    let v = get_json(sp, &format!("artists/{id}"), &[])?;
+    Ok(ArtistData {
+        name: v["name"].as_str().unwrap_or_default().to_owned(),
+        followers: v["followers"]["total"].as_u64(),
+        cover_url: pick_min(json_images(&v["images"]), 640),
+    })
+}
+
+/// Top 10 do artista; se `top-tracks` for barrado (403 em apps novos), cai na busca `artist:<nome>`.
+pub fn artist_top_tracks(sp: &AuthCodePkceSpotify, id: &str, name: &str) -> Vec<TrackRow> {
+    let top = get_json(sp, &format!("artists/{id}/top-tracks"), &[("market", "from_token")]).ok();
+    let rows: Vec<TrackRow> = top.iter().flat_map(|v| v["tracks"].as_array()).flatten().filter_map(row_from_json).collect();
+    if !rows.is_empty() {
+        return rows;
+    }
+    let found = search(sp, &format!("artist:\"{name}\"")).unwrap_or_default();
+    let (mine, others): (Vec<_>, Vec<_>) = found.into_iter().partition(|r| r.artist_id == id);
+    if mine.is_empty() { others } else { mine }
+}
+
+pub fn artist_albums(sp: &AuthCodePkceSpotify, id: &str) -> Vec<AlbumRow> {
+    let v = get_json(sp, &format!("artists/{id}/albums"), &[("include_groups", "album,single"), ("limit", "10")]).unwrap_or_default();
+    v["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            Some(AlbumRow {
+                id: a["id"].as_str()?.to_owned(),
+                name: a["name"].as_str()?.to_owned(),
+                year: year_of(a),
+                kind: a["album_type"].as_str().unwrap_or("album").to_owned(),
+                cover_url: pick_large(json_images(&a["images"])),
+            })
+        })
+        .collect()
 }

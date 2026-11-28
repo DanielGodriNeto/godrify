@@ -78,3 +78,14 @@ export global Theme {
     out property <duration> duration-medium: 250ms;  // short-1
     out property <duration> duration-long: 300ms;    // short-2
 }
+
+// Como o Spotify: reduz a fonte (96/72/48/32) ate o titulo caber, so entao corta.
+export global TitleFit {
+    pure public function size(t: string, avail: length) -> length {
+        // ~0.6 em de largura media por caractere em peso 800
+        if (t.character-count * 96px * 0.6 <= avail) { return 96px; }
+        if (t.character-count * 72px * 0.6 <= avail) { return 72px; }
+        if (t.character-count * 48px * 0.6 <= avail) { return 48px; }
+        return 32px;
+    }
+}

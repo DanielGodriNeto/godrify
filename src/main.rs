@@ -101,9 +101,41 @@ thread_local! {
     static RECENT: Indexed<CardItem> = Indexed::default();
     static PLAYLIST_CARDS: Indexed<CardItem> = Indexed::default();
     static ARTISTS: Indexed<CardItem> = Indexed::default();
+    static POPULAR: Indexed<TrackItem> = Indexed::default();
+    static DISCO: Indexed<CardItem> = Indexed::default();
+    static HISTORY: RefCell<History> = RefCell::new(History { pages: vec![("home".into(), String::new())], pos: 0 });
+    /// URI do contexto da lista aberta (`liked` = Liked Songs, que nao tem contexto na API).
+    static CONTEXT: RefCell<String> = RefCell::default();
     static SHELVES: Rc<VecModel<Shelf>> = Rc::default();
     /// (posicao em ms no ultimo poll, instante do poll se estiver tocando) para interpolar a barra.
     static POS_CLOCK: Cell<(i32, Option<Instant>)> = const { Cell::new((0, None)) };
+}
+
+/// (view, id): "library" usa o id da playlist, "album"/"artist" o id do Spotify, as demais id vazio.
+type Page = (String, String);
+
+/// Pilha de paginas visitadas; `pos` aponta para a atual.
+struct History {
+    pages: Vec<Page>,
+    pos: usize,
+}
+impl History {
+    /// Abre uma pagina nova (descarta o "avancar"); false se ja e a atual.
+    fn push(&mut self, page: Page) -> bool {
+        if self.pages[self.pos] == page {
+            return false;
+        }
+        self.pages.truncate(self.pos + 1);
+        self.pages.push(page);
+        self.pos += 1;
+        true
+    }
+    fn step(&mut self, back: bool) -> Option<Page> {
+        let pos = if back { self.pos.checked_sub(1)? } else { self.pos + 1 };
+        let page = self.pages.get(pos)?.clone();
+        self.pos = pos;
+        Some(page)
+    }
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -116,6 +148,8 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_playlists(ModelRc::from(PLAYLISTS.with(|m| m.model.clone())));
     app.set_shortcuts(ModelRc::from(SHORTCUTS.with(|m| m.model.clone())));
     app.set_shelves(ModelRc::from(SHELVES.with(Rc::clone)));
+    app.set_popular(ModelRc::from(POPULAR.with(|m| m.model.clone())));
+    app.set_discography(ModelRc::from(DISCO.with(|m| m.model.clone())));
     app.set_greeting(greeting().into());
     refresh_home();
 
@@ -131,7 +165,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let t = tx.clone();
     app.on_play_track(move |uri| { let _ = t.send(Cmd::Play(uri.to_string())); });
     let t = tx.clone();
-    app.on_play_playlist(move |id| { let _ = t.send(Cmd::PlayContext(id.to_string(), None)); });
+    app.on_play_playlist(move |id| { let _ = t.send(Cmd::PlayContext(format!("spotify:playlist:{id}"), None)); });
     let t = tx.clone();
     app.on_toggle(move || { let _ = t.send(Cmd::Toggle); });
     let t = tx.clone();
@@ -147,7 +181,9 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     wire_controls(&app, &tx);
     wire_lists(&app, &tx);
+    wire_nav(&app, &tx);
     let _ = tx.send(Cmd::Load("liked".into(), LOAD_GEN.load(Ordering::Relaxed)));
+    CONTEXT.with(|c| *c.borrow_mut() = "liked".into());
 
     let tick = Timer::default();
     let w = weak.clone();
@@ -216,43 +252,117 @@ fn wire_controls(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     });
 }
 
-/// Troca de lista, play na lista (com contexto) e play-all.
+/// Play na lista aberta (com contexto), play-all e play do artista.
 fn wire_lists(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
-    let (w, t) = (app.as_weak(), tx.clone());
-    app.on_select_source(move |id| {
-        let Some(app) = w.upgrade() else { return };
-        let epoch = LOAD_GEN.fetch_add(1, Ordering::Relaxed) + 1;
-        TRACKS.with(|m| m.reset(Vec::new()));
-        app.set_status("Loading...".into());
-        app.set_list_cover(Image::default());
-        app.set_list_cover_url("".into());
-        if id == "liked" {
-            app.set_list_title("Liked Songs".into());
-            app.set_list_count(app.get_liked_count());
-        } else if let Some(p) = PLAYLISTS.with(|m| m.model.iter().find(|p| p.id == id)) {
-            app.set_list_title(p.name);
-            app.set_list_count(p.total);
-            app.set_list_cover(p.cover);
-            app.set_list_cover_url(p.cover_url);
-        }
-        let _ = t.send(Cmd::Load(id.to_string(), epoch));
-    });
-
-    let (w, t) = (app.as_weak(), tx.clone());
+    let t = tx.clone();
     app.on_play_from_list(move |uri| {
-        let Some(app) = w.upgrade() else { return };
-        let id = app.get_selected_id().to_string();
-        let cmd = if id == "liked" { liked_window(Some(uri.as_str())) } else { Some(Cmd::PlayContext(id, Some(uri.to_string()))) };
+        let ctx = CONTEXT.with(|c| c.borrow().clone());
+        let cmd = if ctx == "liked" { liked_window(Some(uri.as_str())) } else { Some(Cmd::PlayContext(ctx, Some(uri.to_string()))) };
         if let Some(cmd) = cmd { let _ = t.send(cmd); }
     });
 
-    let (w, t) = (app.as_weak(), tx.clone());
+    let t = tx.clone();
     app.on_play_all(move || {
-        let Some(app) = w.upgrade() else { return };
-        let id = app.get_selected_id().to_string();
-        let cmd = if id == "liked" { liked_window(None) } else { Some(Cmd::PlayContext(id, None)) };
+        let ctx = CONTEXT.with(|c| c.borrow().clone());
+        let cmd = if ctx == "liked" { liked_window(None) } else { Some(Cmd::PlayContext(ctx, None)) };
         if let Some(cmd) = cmd { let _ = t.send(cmd); }
     });
+
+    let t = tx.clone();
+    app.on_play_artist(move || {
+        let ctx = CONTEXT.with(|c| c.borrow().clone());
+        let _ = t.send(Cmd::PlayContext(ctx, None));
+    });
+
+    let t = tx.clone();
+    app.on_play_popular(move |uri| {
+        let uris: Vec<String> = POPULAR.with(|m| m.model.iter().map(|t| t.uri.to_string()).take(MAX_URIS).collect());
+        let _ = t.send(Cmd::PlayUris(uris, uri.to_string()));
+    });
+}
+
+/// Navegacao: abrir pagina, voltar e avancar.
+fn wire_nav(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
+    let (w, t) = (app.as_weak(), tx.clone());
+    app.on_navigate(move |view, id| {
+        let Some(app) = w.upgrade() else { return };
+        let page = (view.to_string(), id.to_string());
+        if HISTORY.with(|h| h.borrow_mut().push(page.clone())) {
+            show(&app, &t, &page);
+        }
+    });
+    for back in [true, false] {
+        let (w, t) = (app.as_weak(), tx.clone());
+        let step = move || {
+            let Some(app) = w.upgrade() else { return };
+            if let Some(page) = HISTORY.with(|h| h.borrow_mut().step(back)) {
+                show(&app, &t, &page);
+            }
+        };
+        if back { app.on_back(step) } else { app.on_forward(step) }
+    }
+}
+
+fn show(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, (view, id): &Page) {
+    match view.as_str() {
+        "library" => open_library(app, tx, id),
+        "album" => open_album(app, tx, id),
+        "artist" => open_artist(app, tx, id),
+        _ => {}
+    }
+    app.set_view(view.as_str().into());
+    let (pos, len) = HISTORY.with(|h| (h.borrow().pos, h.borrow().pages.len()));
+    app.set_can_back(pos > 0);
+    app.set_can_forward(pos + 1 < len);
+}
+
+/// Zera a lista de faixas e invalida cargas antigas; devolve a nova geracao.
+fn begin_list(app: &App, kind: &str, title: &str) -> u64 {
+    let epoch = LOAD_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    TRACKS.with(|m| m.reset(Vec::new()));
+    app.set_status("Loading...".into());
+    app.set_list_kind(kind.into());
+    app.set_list_title(title.into());
+    app.set_list_meta("".into());
+    app.set_list_album(kind == "Album");
+    app.set_list_cover(Image::default());
+    app.set_list_cover_url("".into());
+    epoch
+}
+
+fn open_library(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
+    let epoch = begin_list(app, "Playlist", "");
+    app.set_selected_id(id.into());
+    CONTEXT.with(|c| *c.borrow_mut() = if id == "liked" { id.to_owned() } else { format!("spotify:playlist:{id}") });
+    if id == "liked" {
+        app.set_list_title("Liked Songs".into());
+        app.set_list_count(app.get_liked_count());
+    } else if let Some(p) = PLAYLISTS.with(|m| m.model.iter().find(|p| p.id == id)) {
+        app.set_list_title(p.name);
+        app.set_list_count(p.total);
+        app.set_list_cover(p.cover);
+        app.set_list_cover_url(p.cover_url);
+    }
+    let _ = tx.send(Cmd::Load(id.to_owned(), epoch));
+}
+
+fn open_album(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
+    let epoch = begin_list(app, "Album", "");
+    CONTEXT.with(|c| *c.borrow_mut() = format!("spotify:album:{id}"));
+    let _ = tx.send(Cmd::LoadAlbum(id.to_owned(), epoch));
+}
+
+fn open_artist(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
+    let epoch = LOAD_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    POPULAR.with(|m| m.reset(Vec::new()));
+    DISCO.with(|m| m.reset(Vec::new()));
+    app.set_artist_name("".into());
+    app.set_artist_followers("".into());
+    app.set_artist_cover(Image::default());
+    app.set_artist_cover_url("".into());
+    app.set_artist_status("Loading...".into());
+    CONTEXT.with(|c| *c.borrow_mut() = format!("spotify:artist:{id}"));
+    let _ = tx.send(Cmd::LoadArtist(id.to_owned(), epoch));
 }
 
 /// Liked Songs nao tem contexto na API: manda ate 100 faixas da lista carregada, a partir de `from`.
@@ -272,6 +382,8 @@ enum Cmd {
     Load(String, u64),
     PlayUris(Vec<String>, String),
     PlayContext(String, Option<String>),
+    LoadAlbum(String, u64),
+    LoadArtist(String, u64),
     Play(String),
     Toggle,
     Skip(bool),
@@ -319,7 +431,17 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
                     Ok(())
                 }
                 Cmd::PlayUris(uris, start) => spotify::play_uris(&sp, &uris, &start),
-                Cmd::PlayContext(id, start) => spotify::play_playlist(&sp, &id, start.as_deref()),
+                Cmd::PlayContext(uri, start) => spotify::play_context(&sp, &uri, start.as_deref()),
+                Cmd::LoadAlbum(id, epoch) => {
+                    let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
+                    thread::spawn(move || load_album(&sp, &ui, &covers, &id, epoch));
+                    Ok(())
+                }
+                Cmd::LoadArtist(id, epoch) => {
+                    let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
+                    thread::spawn(move || load_artist(&sp, &ui, &covers, &id, epoch));
+                    Ok(())
+                }
                 Cmd::Play(uri) => spotify::play_track(&sp, &uri),
                 Cmd::Toggle => spotify::toggle(&sp, playing),
                 Cmd::Skip(f) => spotify::skip(&sp, f),
@@ -377,6 +499,7 @@ fn apply_now(app: &App, now: spotify::Now, liked: bool, covers: &Covers) {
     app.set_playing(now.playing);
     app.set_duration_ms(dur);
     app.set_playing_uri(now.row.uri.into());
+    app.set_now_artist_id(now.row.artist_id.into());
     if !held() {
         let pos = now.position_ms as i32;
         POS_CLOCK.set((pos, now.playing.then(Instant::now)));
@@ -400,6 +523,11 @@ fn apply_cover(app: &App, url: &str, img: Image) {
     if app.get_list_cover_url() == url {
         app.set_list_cover(img.clone());
     }
+    if app.get_artist_cover_url() == url {
+        app.set_artist_cover(img.clone());
+    }
+    POPULAR.with(|m| m.apply(url, &img));
+    DISCO.with(|m| m.apply(url, &img));
     TRACKS.with(|m| m.apply(url, &img));
     QUEUE.with(|m| m.apply(url, &img));
     PLAYLISTS.with(|m| m.apply(url, &img));
@@ -445,6 +573,80 @@ fn load_tracks(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers
     }
 }
 
+fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, id: &str, epoch: u64) {
+    let album = match spotify::album(sp, id) {
+        Ok(a) => a,
+        Err(e) => return set_status(ui, format!("Couldn't load album: {e}")),
+    };
+    let covers = covers.clone();
+    let _ = ui.upgrade_in_event_loop(move |app| {
+        if LOAD_GEN.load(Ordering::Relaxed) != epoch {
+            return;
+        }
+        let songs = album.rows.len();
+        TRACKS.with(|m| m.extend(to_items(album.rows, false)));
+        let plural = if songs == 1 { "song" } else { "songs" };
+        app.set_status("".into());
+        app.set_list_title(album.name.into());
+        app.set_list_meta(format!("{} \u{2022} {} \u{2022} {songs} {plural}", album.artist, album.year).into());
+        app.set_list_cover_url(album.cover_url.as_str().into());
+        covers.request(&album.cover_url);
+    });
+}
+
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn album_card(a: spotify::AlbumRow) -> CardItem {
+    let kind = if a.kind == "single" { "Single" } else { "Album" };
+    CardItem {
+        id: a.id.into(),
+        kind: "album".into(),
+        title: a.name.into(),
+        subtitle: format!("{} \u{2022} {kind}", a.year).into(),
+        cover_url: a.cover_url.into(),
+        ..Default::default()
+    }
+}
+
+fn load_artist(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, id: &str, epoch: u64) {
+    let data = match spotify::artist(sp, id) {
+        Ok(d) => d,
+        Err(e) => {
+            let msg = format!("Couldn't load artist: {e}");
+            let _ = ui.upgrade_in_event_loop(move |app| app.set_artist_status(msg.into()));
+            return;
+        }
+    };
+    let top = spotify::artist_top_tracks(sp, id, &data.name);
+    let albums = spotify::artist_albums(sp, id);
+    let covers = covers.clone();
+    let _ = ui.upgrade_in_event_loop(move |app| {
+        if LOAD_GEN.load(Ordering::Relaxed) != epoch {
+            return;
+        }
+        app.set_artist_status("".into());
+        app.set_artist_name(data.name.into());
+        app.set_artist_followers(data.followers.map(|n| format!("{} followers", thousands(n))).unwrap_or_default().into());
+        app.set_artist_cover_url(data.cover_url.as_str().into());
+        let cards: Vec<CardItem> = albums.into_iter().map(album_card).collect();
+        let urls: Vec<String> = cards.iter().map(|c| c.cover_url.to_string()).chain(top.iter().map(|r| r.cover_url.clone())).collect();
+        POPULAR.with(|m| m.reset(to_items(top, false)));
+        DISCO.with(|m| m.reset(cards));
+        covers.request(&data.cover_url);
+        urls.iter().for_each(|u| covers.request(u));
+    });
+}
+
 fn load_playlists(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers) {
     let mut offset = 0;
     loop {
@@ -479,6 +681,8 @@ fn to_items(rows: Vec<spotify::TrackRow>, liked: bool) -> Vec<TrackItem> {
             artist: r.artist.into(),
             uri: r.uri.into(),
             album: r.album.into(),
+            album_id: r.album_id.into(),
+            artist_id: r.artist_id.into(),
             duration: mmss(r.duration_ms).into(),
             liked,
             cover_url: r.cover_url.into(),

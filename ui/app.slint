@@ -6,6 +6,7 @@ import { PlayerBar } from "playerbar.slint";
 import { TopBar } from "topbar.slint";
 import { SearchView } from "search.slint";
 import { RightPanel } from "rightpanel.slint";
+import { ArtistView } from "artist.slint";
 import { HomeView, CardItem, Shelf } from "home.slint";
 
 export { TrackItem, PlaylistItem, CardItem, Shelf }
@@ -39,6 +40,18 @@ export component App inherits Window {
     in-out property <[TrackItem]> queue;
     in-out property <bool> queue-open;
     in-out property <string> view: "home";
+    in-out property <string> list-meta;
+    in-out property <bool> list-album;
+    in-out property <bool> can-back;
+    in-out property <bool> can-forward;
+    in-out property <string> now-artist-id;
+    in-out property <string> artist-name;
+    in-out property <string> artist-followers;
+    in-out property <image> artist-cover;
+    in-out property <string> artist-cover-url;
+    in-out property <string> artist-status;
+    in-out property <[TrackItem]> popular;
+    in-out property <[CardItem]> discography;
     in-out property <string> greeting;
     in-out property <[CardItem]> shortcuts;
     in-out property <[Shelf]> shelves;
@@ -46,7 +59,11 @@ export component App inherits Window {
     callback play-track(string);
     callback play-from-list(string);
     callback play-all();
-    callback select-source(string);
+    callback navigate(string, string);
+    callback back();
+    callback forward();
+    callback play-popular(string);
+    callback play-artist();
     callback search(string);
     callback toggle();
     callback next();
@@ -97,21 +114,21 @@ export component App inherits Window {
                 playlists: root.playlists;
                 liked-count: root.liked-count;
                 selected-id: root.selected-id;
-                select(id) => {
-                    root.selected-id = id;
-                    root.view = "library";
-                    root.select-source(id);
-                }
+                select(id) => { root.navigate("library", id); }
             }
             VerticalLayout {
                 spacing: 0px;
                 topbar := TopBar {
                     query <=> root.search-query;
+                    can-back: root.can-back;
+                    can-forward: root.can-forward;
                     search(q) => {
-                        root.view = q == "" ? "home" : "search";
+                        root.navigate(q == "" ? "home" : "search", "");
                         root.search(q);
                     }
-                    home => { root.view = "home"; }
+                    home => { root.navigate("home", ""); }
+                    back => { root.back(); }
+                    forward => { root.forward(); }
                 }
                 if root.view == "home" : HomeView {
                     greeting: root.greeting;
@@ -121,32 +138,44 @@ export component App inherits Window {
                         if (kind == "track") {
                             root.play-track(id);
                         } else if (kind == "playlist" || kind == "liked") {
-                            root.selected-id = id;
-                            root.view = "library";
-                            root.select-source(id);
+                            root.navigate("library", id);
+                        } else if (kind == "artist" || kind == "album") {
+                            root.navigate(kind, id);
                         }
                     }
                     play(id, kind) => {
                         if (kind == "playlist") { root.play-playlist(id); }
                         else if (kind == "track") { root.play-track(id); }
-                        else if (kind == "liked") {
-                            root.selected-id = id;
-                            root.view = "library";
-                            root.select-source(id);
-                        }
+                        else if (kind == "liked") { root.navigate("library", id); }
                     }
                 }
-                if root.view == "library" : TrackList {
+                if root.view == "library" || root.view == "album" : TrackList {
                     tracks: root.tracks;
                     status: root.status;
                     playing-uri: root.playing-uri;
                     count: root.list-count;
                     title: root.list-title;
                     kind: root.list-kind;
-                    is-liked: root.selected-id == "liked";
+                    is-liked: root.view == "library" && root.selected-id == "liked";
                     cover: root.list-cover;
+                    meta: root.list-meta;
+                    album-mode: root.list-album;
+                    open-album(id) => { root.navigate("album", id); }
+                    open-artist(id) => { root.navigate("artist", id); }
                     play-track(uri) => { root.play-from-list(uri); }
                     play-all => { root.play-all(); }
+                }
+                if root.view == "artist" : ArtistView {
+                    name: root.artist-name;
+                    followers: root.artist-followers;
+                    cover: root.artist-cover;
+                    status: root.artist-status;
+                    playing-uri: root.playing-uri;
+                    popular: root.popular;
+                    albums: root.discography;
+                    play-artist => { root.play-artist(); }
+                    play-track(uri) => { root.play-popular(uri); }
+                    open-album(id) => { root.navigate("album", id); }
                 }
                 if root.view == "search" : SearchView {
                     results: root.search-results;
@@ -183,6 +212,7 @@ export component App inherits Window {
             toggle-shuffle => { root.toggle-shuffle(); }
             cycle-repeat => { root.cycle-repeat(); }
             toggle-like => { root.toggle-like(); }
+            open-artist => { if (root.now-artist-id != "") { root.navigate("artist", root.now-artist-id); } }
             open-queue => { root.queue-open = !root.queue-open; root.queue-toggled(root.queue-open); }
         }
     }
