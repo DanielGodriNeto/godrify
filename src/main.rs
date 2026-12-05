@@ -210,17 +210,18 @@ fn main() -> Result<(), slint::PlatformError> {
 
     thread::spawn(move || worker(weak, rx, covers));
     titlebar::darken(app.window());
-    let _snapshot = snapshot_hook(&app);
+    let _snapshot = snapshot_hook(&app, &tx);
     app.run()
 }
 
 /// Gancho de teste: com GODRIFY_SNAPSHOT=<png> salva um print da janela apos
 /// GODRIFY_SNAPSHOT_DELAY_MS (8000) e sai. GODRIFY_SIZE=WxH (1280x800) fixa o tamanho.
-fn snapshot_hook(app: &App) -> Option<Timer> {
+fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> {
     let path = std::env::var("GODRIFY_SNAPSHOT").ok()?;
     let size = std::env::var("GODRIFY_SIZE").ok();
     let (w, h) = size.as_deref().and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1280.0, 800.0));
     app.window().set_size(slint::LogicalSize::new(w, h));
+    open_test_view(app, tx);
     let delay = std::env::var("GODRIFY_SNAPSHOT_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(8000);
     let weak = app.as_weak();
     let timer = Timer::default();
@@ -236,6 +237,18 @@ fn snapshot_hook(app: &App) -> Option<Timer> {
         let _ = slint::quit_event_loop();
     });
     Some(timer)
+}
+
+/// GODRIFY_VIEW=liked | album:<id> | playlist:<id> | artist:<id>: abre a vista pelo mesmo caminho da UI.
+fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
+    let Ok(view) = std::env::var("GODRIFY_VIEW") else { return };
+    let page = match view.split_once(':') {
+        None if view == "liked" => ("library", "liked"),
+        Some(("playlist", id)) => ("library", id),
+        Some((kind @ ("album" | "artist"), id)) => (kind, id),
+        _ => return eprintln!("GODRIFY_VIEW ignorado: {view}"),
+    };
+    show(app, tx, &(page.0.to_owned(), page.1.to_owned()));
 }
 
 /// Seek, volume, shuffle, repeat e like: atualiza a UI na hora e manda o comando.

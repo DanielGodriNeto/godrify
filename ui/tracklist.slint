@@ -201,14 +201,19 @@ export component TrackList inherits Panel {
 
     flick := Flickable {
         content-height: root.header-h + root.tracks.length * 56px + 16px;
-        // Faixa de gradiente atras do cabecalho e da barra de acoes.
+        // Cabecalho: cor cheia. Faixa de 232px comeca na barra de acoes: cor escurecida (preto 60%) que some no fundo do painel.
         Rectangle {
             y: 0px;
+            height: 276px;
+            background: root.is-liked ? #5038a0 : root.header-color;
+        }
+        Rectangle {
+            y: 276px;
             height: Theme.header-band-h;
             background: @linear-gradient(180deg, root.is-liked ? #5038a0 : root.header-color 0%, Theme.background-base 100%);
         }
         Rectangle {
-            y: 0px;
+            y: 276px;
             height: Theme.header-band-h;
             background: @linear-gradient(180deg, Theme.header-overlay 0%, #00000000 100%);
         }

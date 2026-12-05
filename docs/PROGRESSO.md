@@ -8,6 +8,7 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - Referência visual e medidas: `../godrify-ref/` (fora do repo, nunca commitar). Só medidas e cores, nunca código, CSS ou assets do Spotify.
 - Stealth sempre (ver CLAUDE.md). Uma instância do app por vez. Antes de rodar: `Get-Process godrify | Stop-Process -Force` (a porta 8888 fica presa).
 - Screenshot: `$env:GODRIFY_SNAPSHOT="<png>"` + stealth-run -Desktop; o app salva e sai (saída 1356x1200 no desktop oculto).
+- Vista no screenshot: `$env:GODRIFY_VIEW="liked"` (ou `album:<id>`, `playlist:<id>`, `artist:<id>`) abre essa vista logo após o início, antes do print (`open_test_view`, src/main.rs).
 - Conferência cruzada: `~/.claude/scripts/verify.ps1 -Requirements "..." -Repo . -GateOutput "..."` ANTES do commit (lê `git diff HEAD`).
 - Gate: build oculto passa, screenshot por PrintWindow comparado com a referência, revisor sem contexto aprova.
 - Segredos em `~/.config/godrify/`: nunca abrir nem imprimir.
