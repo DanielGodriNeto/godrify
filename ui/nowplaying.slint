@@ -1,0 +1,161 @@
+import { Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+import { TrackItem } from "tracklist.slint";
+
+// Card do painel (fundo elevado, raio 8).
+component Card inherits Rectangle {
+    background: Theme.highlight;
+    border-radius: Theme.radius;
+    clip: true;
+}
+
+// "Now playing view": capa grande, titulo, artista, card do artista e proximas da fila.
+export component NowPlayingView inherits Rectangle {
+    in property <string> context-name;
+    in property <string> title;
+    in property <string> artist;
+    in property <image> cover;
+    in property <string> artist-name;
+    in property <string> followers;
+    in property <image> artist-cover;
+    in property <[TrackItem]> queue;
+    callback close();
+
+    width: 360px;
+    background: Theme.elevated;
+    border-radius: Theme.radius;
+    clip: true;
+
+    Flickable {
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding: Theme.spacing-base;
+            spacing: Theme.spacing-base;
+
+            HorizontalLayout {
+                height: 32px;
+                Text {
+                    text: root.context-name != "" ? root.context-name : @tr("Now playing");
+                    color: Theme.text;
+                    font-size: Theme.font-body;
+                    font-weight: Theme.font-weight-bold;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: Theme.radius-full;
+                    background: close-area.has-hover ? Theme.highlight : transparent;
+                    close-area := TouchArea { clicked => { root.close(); } }
+                    Icon {
+                        d: "M 3 3 L 13 13 M 13 3 L 3 13";
+                        size: 16px;
+                        x: (parent.width - 16px) / 2;
+                        y: (parent.height - 16px) / 2;
+                        fill: transparent;
+                        stroke: Theme.text;
+                        stroke-width: 2px;
+                    }
+                }
+            }
+
+            if root.title == "" : Text {
+                text: @tr("Nothing playing");
+                color: Theme.subdued;
+                font-size: Theme.font-small;
+            }
+
+            if root.title != "" : Rectangle {
+                height: root.width - Theme.spacing-base * 2;
+                border-radius: Theme.radius;
+                background: Theme.highlight;
+                clip: true;
+                Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+            }
+            if root.title != "" : VerticalLayout {
+                spacing: Theme.spacing-tighter-4;
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: Theme.font-title-small;
+                    font-weight: Theme.font-weight-extrabold;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.artist;
+                    color: Theme.subdued;
+                    font-size: Theme.font-body;
+                    overflow: elide;
+                }
+            }
+
+            if root.artist-name != "" : Card {
+                VerticalLayout {
+                    padding: Theme.spacing-base;
+                    spacing: Theme.spacing-tighter-2;
+                    Text {
+                        text: @tr("About the artist");
+                        color: Theme.text;
+                        font-size: Theme.font-body;
+                        font-weight: Theme.font-weight-bold;
+                    }
+                    Rectangle {
+                        height: 160px;
+                        border-radius: Theme.radius;
+                        background: Theme.elevated;
+                        clip: true;
+                        Image { source: root.artist-cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+                    }
+                    Text {
+                        text: root.artist-name;
+                        color: Theme.text;
+                        font-size: Theme.font-body;
+                        font-weight: Theme.font-weight-bold;
+                        overflow: elide;
+                    }
+                    if root.followers != "" : Text {
+                        text: root.followers;
+                        color: Theme.subdued;
+                        font-size: Theme.font-small;
+                    }
+                }
+            }
+
+            if root.queue.length > 0 : Card {
+                VerticalLayout {
+                    padding: Theme.spacing-base;
+                    spacing: Theme.spacing-tighter-2;
+                    Text {
+                        text: @tr("Next in queue");
+                        color: Theme.text;
+                        font-size: Theme.font-body;
+                        font-weight: Theme.font-weight-bold;
+                    }
+                    for t[i] in root.queue : Rectangle {
+                        visible: i < 3;
+                        height: i < 3 ? 56px : 0px;
+                        HorizontalLayout {
+                            spacing: Theme.spacing-tighter;
+                            Rectangle {
+                                width: 48px;
+                                height: 48px;
+                                y: 4px;
+                                border-radius: Theme.radius-base;
+                                background: Theme.elevated;
+                                clip: true;
+                                Image { source: t.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: t.title; color: Theme.text; font-size: Theme.font-small; overflow: elide; }
+                                Text { text: t.artist; color: Theme.subdued; font-size: Theme.font-marginal; overflow: elide; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

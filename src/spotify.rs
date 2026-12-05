@@ -59,6 +59,7 @@ pub struct AlbumRow {
     pub cover_url: String,
 }
 
+#[derive(Clone)]
 pub struct ArtistData {
     pub name: String,
     pub followers: Option<u64>,
@@ -82,6 +83,8 @@ pub struct Now {
     pub volume: Option<f32>,
     /// Dispositivo ativo segundo o poll (cache do worker).
     pub device_id: Option<String>,
+    /// URI do contexto (playlist, album...) ou vazio.
+    pub context_uri: String,
 }
 
 fn config_dir() -> PathBuf {
@@ -497,6 +500,7 @@ pub fn now_playing(sp: &AuthCodePkceSpotify) -> Option<Now> {
         },
         volume: ctx.device.volume_percent.map(|v| v as f32 / 100.0),
         device_id: ctx.device.id,
+        context_uri: ctx.context.map(|c| c.uri).unwrap_or_default(),
     })
 }
 

@@ -34,10 +34,12 @@ fn held() -> bool {
     now_ms() < HOLD_UNTIL_MS.load(Ordering::Relaxed)
 }
 
-/// Cada troca de lista incrementa; paginas de uma carga antiga sao descartadas.
+/// Now playing view aberta: o worker busca fila e artista da faixa.
+static NPV_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Painel da fila aberto: so entao o worker busca a fila.
 static QUEUE_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Cada troca de lista incrementa; paginas de uma carga antiga sao descartadas.
 static LOAD_GEN: AtomicU64 = AtomicU64::new(1);
 
 /// Cor do cabecalho enquanto a capa nao chegou.
@@ -205,6 +207,12 @@ fn main() -> Result<(), slint::PlatformError> {
         QUEUE_OPEN.store(open, Ordering::Relaxed);
         if open { let _ = t.send(Cmd::Queue); }
     });
+    let (w, t) = (app.as_weak(), tx.clone());
+    app.on_npv_toggled(move |open| {
+        NPV_OPEN.store(open, Ordering::Relaxed);
+        let Some(app) = w.upgrade() else { return };
+        if open { let _ = t.send(Cmd::Npv(app.get_now_artist_id().to_string())); }
+    });
     wire_controls(&app, &tx);
     wire_lists(&app, &tx);
     wire_nav(&app, &tx);
@@ -239,6 +247,14 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
     app.window().set_size(slint::LogicalSize::new(w, h));
     open_test_view(app, tx);
     open_test_library(app);
+    match std::env::var("GODRIFY_RIGHTPANEL").as_deref() {
+        Ok("seed") => seed_npv(app),
+        Ok(_) => {
+            app.set_npv_open(true);
+            app.invoke_npv_toggled(true);
+        }
+        Err(_) => {}
+    }
     let delay = std::env::var("GODRIFY_SNAPSHOT_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(8000);
     let weak = app.as_weak();
     let timer = Timer::default();
@@ -299,6 +315,19 @@ fn press_combo(window: &slint::Window, combo: &str) {
     for text in texts.iter().rev() {
         window.dispatch_event(WindowEvent::KeyReleased { text: text.clone() });
     }
+}
+
+/// GODRIFY_RIGHTPANEL=seed (com GODRIFY_DRYRUN=1): preenche a Now playing view com dados falsos, sem rede.
+fn seed_npv(app: &App) {
+    let long = "A Very Long Track Title That Must Be Truncated Instead Of Overlapping Anything Else";
+    let row = |title: &str, artist: &str| spotify::TrackRow { title: title.into(), artist: artist.into(), ..Default::default() };
+    app.set_now_title("Seeded Track Title".into());
+    app.set_now_artist("An Extremely Long Artist Name, Another Artist, Yet Another Collaborator".into());
+    app.set_now_context("My Seeded Playlist".into());
+    app.set_npv_artist_name("An Extremely Long Artist Name".into());
+    app.set_npv_followers(followers_label(Some(1_234_567)).into());
+    QUEUE.with(|m| m.reset(to_items(vec![row("Next One", "Artist A"), row(long, "Artist B, Artist C"), row("Third", "Artist D")], false)));
+    app.set_npv_open(true);
 }
 
 /// GODRIFY_VIEW=liked | album:<id> | playlist:<id> | artist:<id> | search:<texto>: abre a vista pelo mesmo caminho da UI.
@@ -606,6 +635,8 @@ enum Cmd {
     Repeat(i32),
     Like(String, bool),
     Queue,
+    /// Abriu a Now playing view: carrega fila e artista (id do artista da faixa atual).
+    Npv(String),
     Enqueue(Vec<String>),
     CheckLiked(String),
     Devices,
@@ -650,6 +681,7 @@ struct WorkerState {
     liked: bool,
     refresh_devices: bool,
     dev: Option<String>,
+    artists: HashMap<String, spotify::ArtistData>,
 }
 
 /// Executa um comando da UI e devolve o resultado e o atraso ate o proximo poll.
@@ -682,6 +714,11 @@ fn handle_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, co
         }
         Cmd::Queue => {
             load_queue(sp, ui, covers);
+            Ok(())
+        }
+        Cmd::Npv(artist_id) => {
+            load_queue(sp, ui, covers);
+            load_npv_artist(sp, ui, covers, &mut st.artists, &artist_id);
             Ok(())
         }
         Cmd::Load(..) | Cmd::LoadAlbum(..) | Cmd::LoadArtist(..) => {
@@ -718,7 +755,7 @@ fn playback_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, 
         Cmd::Volume(p) => with_device(sp, dev, |d| spotify::set_volume(sp, d, p)),
         Cmd::Enqueue(uris) => {
             let r = with_device(sp, dev, |d| uris.iter().try_for_each(|u| spotify::enqueue(sp, d, u)));
-            if QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(sp, ui, covers); }
+            if NPV_OPEN.load(Ordering::Relaxed) || QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(sp, ui, covers); }
             r
         }
         _ => Ok(()),
@@ -784,7 +821,9 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
             if now.row.uri != st.last_uri {
                 st.last_uri = now.row.uri.clone();
                 st.liked = spotify::is_liked(&sp, &st.last_uri).unwrap_or(false);
-                if QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(&sp, &ui, &covers); }
+                let npv = NPV_OPEN.load(Ordering::Relaxed);
+                if npv || QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(&sp, &ui, &covers); }
+                if npv { load_npv_artist(&sp, &ui, &covers, &mut st.artists, &now.row.artist_id); }
             }
             let covers = covers.clone();
             let _ = ui.upgrade_in_event_loop(move |app| apply_now(&app, now, st.liked, &covers));
@@ -826,6 +865,52 @@ fn load_queue(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
     let _ = ui.upgrade_in_event_loop(move |_| QUEUE.with(|m| m.reset(to_items(rows, false))));
 }
 
+/// Artista da faixa atual para o card "About the artist"; cache por id, uma busca so por artista.
+fn load_npv_artist(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, cache: &mut HashMap<String, spotify::ArtistData>, id: &str) {
+    if id.is_empty() { return clear_npv_artist(ui); }
+    if !cache.contains_key(id) {
+        match spotify::artist(sp, id) {
+            Ok(d) => { cache.insert(id.to_owned(), d); }
+            Err(e) => {
+                clear_npv_artist(ui);
+                return set_status(ui, format!("Couldn't load artist: {e}"));
+            }
+        }
+    }
+    let data = cache[id].clone();
+    let covers = covers.clone();
+    let _ = ui.upgrade_in_event_loop(move |app| {
+        app.set_npv_artist_name(data.name.into());
+        app.set_npv_followers(followers_label(data.followers).into());
+        app.set_npv_artist_cover_url(data.cover_url.as_str().into());
+        covers.request(&data.cover_url);
+    });
+}
+
+/// Sem artista novo: limpa o card para nao mostrar o da faixa anterior.
+fn clear_npv_artist(ui: &slint::Weak<App>) {
+    let _ = ui.upgrade_in_event_loop(|app| {
+        app.set_npv_artist_name("".into());
+        app.set_npv_followers("".into());
+        app.set_npv_artist_cover_url("".into());
+        app.set_npv_artist_cover(Image::default());
+    });
+}
+
+/// "1,234,567 followers"; vazio se a API nao trouxe o total.
+fn followers_label(n: Option<u64>) -> String {
+    n.map(|n| format!("{} followers", thousands(n))).unwrap_or_default()
+}
+
+/// Nome do contexto (playlist/album da biblioteca) a partir do URI; vazio se desconhecido.
+fn context_name(uri: &str, library: &[PlaylistItem]) -> String {
+    let id = match uri.split(':').collect::<Vec<_>>()[..] {
+        ["spotify", "playlist" | "album", id] => id,
+        _ => return String::new(),
+    };
+    library.iter().find(|p| p.id == id).map(|p| p.name.to_string()).unwrap_or_default()
+}
+
 fn apply_now(app: &App, now: spotify::Now, liked: bool, covers: &Covers) {
     let dur = now.row.duration_ms as i32;
     app.set_now_title(now.row.title.into());
@@ -834,6 +919,7 @@ fn apply_now(app: &App, now: spotify::Now, liked: bool, covers: &Covers) {
     app.set_duration_ms(dur);
     app.set_playing_uri(now.row.uri.into());
     app.set_now_artist_id(now.row.artist_id.into());
+    app.set_now_context(LIBRARY.with(|l| context_name(&now.context_uri, &l.borrow())).into());
     if !held() {
         let pos = now.position_ms as i32;
         POS_CLOCK.set((pos, now.playing.then(Instant::now)));
@@ -858,6 +944,9 @@ fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
     if app.get_list_cover_url() == url {
         app.set_list_cover(img.clone());
         app.set_list_color(color);
+    }
+    if app.get_npv_artist_cover_url() == url {
+        app.set_npv_artist_cover(img.clone());
     }
     if app.get_artist_cover_url() == url {
         app.set_artist_cover(img.clone());
@@ -1233,6 +1322,24 @@ mod tests {
         // Dois comandos seguidos: o prazo do segundo vence, um unico poll depois do ultimo.
         let t1 = t0 + Duration::from_millis(100);
         assert_eq!(poll_wait(t1 + POLL_AFTER_CMD, t1), POLL_AFTER_CMD);
+    }
+
+    #[test]
+    fn followers_label_formats_or_empties() {
+        assert_eq!(followers_label(Some(1_234_567)), "1,234,567 followers");
+        assert_eq!(followers_label(Some(12)), "12 followers");
+        assert_eq!(followers_label(None), "");
+    }
+
+    #[test]
+    fn context_name_resolves_known_playlist_and_album_only() {
+        let item = |id: &str, name: &str| PlaylistItem { id: id.into(), name: name.into(), ..Default::default() };
+        let lib = [item("p1", "Mix"), item("b1", "Album One")];
+        assert_eq!(context_name("spotify:playlist:p1", &lib), "Mix");
+        assert_eq!(context_name("spotify:album:b1", &lib), "Album One");
+        assert_eq!(context_name("spotify:playlist:zz", &lib), "");
+        assert_eq!(context_name("spotify:artist:p1", &lib), "");
+        assert_eq!(context_name("", &lib), "");
     }
 
     #[test]

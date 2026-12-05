@@ -6,6 +6,7 @@ import { PlayerBar, DeviceItem } from "playerbar.slint";
 import { TopBar } from "topbar.slint";
 import { SearchView } from "search.slint";
 import { RightPanel } from "rightpanel.slint";
+import { NowPlayingView } from "nowplaying.slint";
 import { ArtistView } from "artist.slint";
 import { HomeView, CardItem, Shelf } from "home.slint";
 
@@ -49,6 +50,12 @@ export component App inherits Window {
     in-out property <string> search-query;
     in-out property <[TrackItem]> queue;
     in-out property <bool> queue-open;
+    in-out property <bool> npv-open;
+    in-out property <string> now-context;
+    in-out property <string> npv-artist-name;
+    in-out property <string> npv-followers;
+    in-out property <image> npv-artist-cover;
+    in-out property <string> npv-artist-cover-url;
     in-out property <string> view: "home";
     in-out property <string> list-meta;
     in-out property <bool> list-album;
@@ -86,6 +93,7 @@ export component App inherits Window {
     callback cycle-repeat();
     callback toggle-like();
     callback queue-toggled(bool);
+    callback npv-toggled(bool);
     out property <bool> search-focused: topbar.search-focused;
     in-out property <[MenuEntry]> menu-items;
     in-out property <[DeviceItem]> devices;
@@ -247,6 +255,17 @@ export component App inherits Window {
                     play(id, kind) => { root.play-card(id, kind); }
                 }
             }
+            if root.npv-open : NowPlayingView {
+                context-name: root.now-context;
+                title: root.now-title;
+                artist: root.now-artist;
+                cover: root.now-cover;
+                artist-name: root.npv-artist-name;
+                followers: root.npv-followers;
+                artist-cover: root.npv-artist-cover;
+                queue: root.queue;
+                close => { root.npv-open = false; root.npv-toggled(false); }
+            }
             if root.queue-open : RightPanel {
                 now: { title: root.now-title, artist: root.now-artist, uri: root.playing-uri, cover: root.now-cover };
                 queue: root.queue;
@@ -280,7 +299,17 @@ export component App inherits Window {
             cycle-repeat => { root.cycle-repeat(); }
             toggle-like => { root.toggle-like(); }
             open-artist => { if (root.now-artist-id != "") { root.navigate("artist", root.now-artist-id); } }
-            open-queue => { root.queue-open = !root.queue-open; root.queue-toggled(root.queue-open); }
+            npv-active: root.npv-open;
+            open-npv => {
+                root.npv-open = !root.npv-open;
+                root.npv-toggled(root.npv-open);
+                if (root.npv-open && root.queue-open) { root.queue-open = false; root.queue-toggled(false); }
+            }
+            open-queue => {
+                root.queue-open = !root.queue-open;
+                root.queue-toggled(root.queue-open);
+                if (root.queue-open && root.npv-open) { root.npv-open = false; root.npv-toggled(false); }
+            }
         }
     }
     }

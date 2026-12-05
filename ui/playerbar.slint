@@ -103,6 +103,8 @@ export component PlayerBar inherits Rectangle {
     callback cycle-repeat();
     callback toggle-like();
     callback open-queue();
+    callback open-npv();
+    in property <bool> npv-active;
     callback open-artist();
     callback open-devices();
     callback transfer(string);
@@ -202,7 +204,7 @@ export component PlayerBar inherits Rectangle {
             min-width: 180px;
             alignment: end;
             spacing: 0px;
-            IconButton { shape: Shapes.now-playing-view; }
+            IconButton { shape: Shapes.now-playing-view; active: root.npv-active; clicked => { root.open-npv(); } }
             IconButton { shape: Shapes.queue; clicked => { root.open-queue(); } }
             dev-btn := IconButton {
                 shape: Shapes.devices;
