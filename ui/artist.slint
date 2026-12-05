@@ -25,7 +25,9 @@ export component ArtistView inherits Panel {
     callback filter-selected(int);
     property <bool> expanded;
     property <int> shown: root.expanded ? 10 : 5;
-    property <length> banner-h: 340px;
+    // Altura da vista (para o limite de 30vh do banner), como na lista.
+    in property <length> viewport-h;
+    property <length> banner-h: GridMath.header-height(root.width, root.viewport-h);
 
     Flickable {
         content-y: -root.scroll * 1px;
@@ -62,14 +64,15 @@ export component ArtistView inherits Panel {
                 }
             }
             Rectangle {
-                height: 88px;
+                height: Theme.action-bar-h + 2 * Theme.action-bar-pad-y;
                 HorizontalLayout {
                     padding-left: 24px;
                     padding-right: 24px;
+                    padding-top: Theme.action-bar-pad-y;
+                    padding-bottom: Theme.action-bar-pad-y;
                     alignment: start;
                     PlayButton {
                         size: 56px; icon-size: 24px; icon-nudge: 1px; bg: Theme.accent; icon-fill: #000000;
-                        y: 16px;
                         clicked => { root.play-artist(); }
                     }
                 }

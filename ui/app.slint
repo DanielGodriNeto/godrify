@@ -319,6 +319,7 @@ export component App inherits Window {
                     albums: root.discography;
                     filter: root.disco-filter;
                     scroll: root.artist-scroll;
+                    viewport-h: root.height;
                     filter-selected(i) => { root.disco-filter-selected(i); }
                     context(t, x, y) => { root.track-menu(t); root.show-menu(x, y); }
                     play-artist => { root.play-artist(); }

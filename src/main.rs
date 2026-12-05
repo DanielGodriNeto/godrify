@@ -880,6 +880,7 @@ fn open_artist(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     app.set_artist_color(NEUTRAL);
     app.set_artist_status("Loading...".into());
     CONTEXT.with(|c| *c.borrow_mut() = format!("spotify:artist:{id}"));
+    if let Some((data, top, albums)) = seed_artist(id) { return apply_seed_artist(app, data, top, albums); }
     let _ = tx.send(Cmd::LoadArtist(id.to_owned(), epoch));
 }
 
@@ -1544,6 +1545,31 @@ fn seed_album(id: &str) -> Option<spotify::AlbumData> {
         cover_url: String::new(),
         rows,
     })
+}
+
+/// GODRIFY_VIEW=artist:seed (com GODRIFY_DRYRUN=1): artista falso, sem rede. Fora do DRYRUN devolve None.
+fn seed_artist(id: &str) -> Option<(spotify::ArtistData, Vec<spotify::TrackRow>, Vec<spotify::AlbumRow>)> {
+    if id != "seed" || std::env::var_os("GODRIFY_DRYRUN").is_none() { return None; }
+    let titles = ["Night Drive", "Glass Houses", "A Very Long Popular Track Title That Should Elide Before The Duration", "Static", "Slow Burn"];
+    let top = titles
+        .iter()
+        .enumerate()
+        .map(|(n, t)| spotify::TrackRow { title: (*t).into(), artist: "The Seeds".into(), uri: format!("spotify:track:seed{n}"), album: "Seed Album".into(), duration_ms: 150_000 + n as u64 * 17_000, ..Default::default() })
+        .collect();
+    let album = |n: u32, group: &str, year: &str| spotify::AlbumRow { id: format!("seed{n}"), name: format!("Seed Release {n}"), year: year.into(), date: year.into(), group: group.into(), album_type: group.into(), tracks: 10, cover_url: String::new() };
+    let albums = vec![album(1, "album", "2026"), album(2, "single", "2025"), album(3, "album", "2023"), album(4, "compilation", "2021"), album(5, "single", "2019")];
+    Some((spotify::ArtistData { name: "The Seeds".into(), followers: Some(1_234_567), cover_url: String::new() }, top, albums))
+}
+
+fn apply_seed_artist(app: &App, data: spotify::ArtistData, top: Vec<spotify::TrackRow>, albums: Vec<spotify::AlbumRow>) {
+    app.set_artist_status("".into());
+    app.set_artist_name(data.name.into());
+    app.set_artist_followers(data.followers.map(|n| format!("{} followers", thousands(n))).unwrap_or_default().into());
+    POPULAR.with(|m| m.reset(to_items(top, false)));
+    DISCO_ALL.with(|d| *d.borrow_mut() = albums);
+    let filter = spotify::DiscoFilter::from_index(app.get_disco_filter());
+    let cards = DISCO_ALL.with(|d| spotify::disco_select(&d.borrow(), filter)).into_iter().map(album_card).collect();
+    DISCO.with(|m| m.reset(cards));
 }
 
 fn thousands(n: u64) -> String {
