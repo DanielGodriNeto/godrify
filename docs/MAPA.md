@@ -175,6 +175,37 @@ Todos em `main.rs`, só para teste. Rodar sempre oculto (ver CLAUDE.md).
 - `GODRIFY_DISCO=<0-3>` (chip da discografia) e `GODRIFY_SCROLL=<n>` (rolagem do artista).
 - `GODRIFY_LIBFILTER` / `GODRIFY_LIBSORT` / `GODRIFY_LIBQUERY`: `open_test_library` `:1472` fixa filtro, ordem e busca da biblioteca.
 
+**Tamanho do snapshot:** a janela ocupa 1280x800 lógicos (padrão de `GODRIFY_SIZE`). No `-Desktop` o PNG sai com 1920x1200 (escala 1.5).
+
+**Tabela de ganchos.** Os 22 nomes `GODRIFY_*` encontrados em `main.rs`:
+
+| Variável | Valores | O que faz |
+|---|---|---|
+| `GODRIFY_SNAPSHOT` | caminho `.png` | `snapshot_hook`: salva a janela e sai. |
+| `GODRIFY_SNAPSHOT_DELAY_MS` | número (padrão 8000) | Espera antes do print. Só vale com `GODRIFY_SNAPSHOT`. |
+| `GODRIFY_SIZE` | `WxH` (padrão 1280x800) | Fixa o tamanho da janela do snapshot. |
+| `GODRIFY_VIEW` | `liked`, `recent`, `top:tracks`, `top:artists`, `album:<id>`, `show:<id>`, `show:seed`, `playlist:<id>`, `artist:<id>`, `search:<texto>`, `showall:artist:<id>:<chip>` | `open_test_view`: abre a vista pelo mesmo caminho da UI. `show:seed` pede DRYRUN. |
+| `GODRIFY_DISCO` | `0` a `3` | Escolhe o chip da discografia do artista. |
+| `GODRIFY_SCROLL` | número | Rolagem da página do artista. |
+| `GODRIFY_LISTSCROLL` | número | Rolagem da lista (álbum, artista). |
+| `GODRIFY_KEYS` | teclas separadas por vírgula, ex. `ctrl+right,space` | `keys_hook`: injeta teclas na janela a cada 500 ms, loga cada uma e sai. Use com DRYRUN. |
+| `GODRIFY_DRYRUN` | qualquer valor | Sem login, sem rede e sem comandos de playback. Cada comando só é logado. |
+| `GODRIFY_RIGHTPANEL` | `1` ou `seed` | Abre o painel "Tocando agora". `seed` usa dados falsos (DRYRUN). |
+| `GODRIFY_FULLSCREEN` | qualquer valor | Abre o player em tela cheia com dados falsos (DRYRUN). |
+| `GODRIFY_VOLUME` | `0` a `100` | Define o volume inicial. Só vale com DRYRUN. |
+| `GODRIFY_MINI` | caminho `.png` | `mini_hook`: mostra o mini player, salva o print e sai. |
+| `GODRIFY_LISTSORT` | `title`, `album`, `date`, `duration`, com `:desc` opcional | Ordena a lista aberta, pelo mesmo caminho da UI. |
+| `GODRIFY_LISTFILTER` | texto | Filtra a lista aberta. |
+| `GODRIFY_RECENTS` | `seed` | Preenche as buscas recentes com dados falsos (DRYRUN). |
+| `GODRIFY_LIBFILTER` | `playlists`, `albums`, `podcasts` | Fixa o filtro da biblioteca. |
+| `GODRIFY_LIBSORT` | `alpha`, `creator` | Fixa a ordem da biblioteca. |
+| `GODRIFY_LIBQUERY` | texto | Fixa a busca da biblioteca. |
+| `GODRIFY_LIBVIEW` | `list`, `compact`, `grid` | Fixa o modo de visão da biblioteca. |
+| `GODRIFY_LIBCOLLAPSED` | `1` | Abre a biblioteca recolhida (72px). |
+| `GODRIFY_LIBSEED` | `1` | Enche a biblioteca com itens falsos (DRYRUN). |
+
+Sem lista de hooks sem explicação: todos os 22 foram lidos. `GODRIFY_FULLSCREEN` e `GODRIFY_DRYRUN` checam só se a variável existe, então o valor não importa.
+
 ### Cor do cabeçalho
 - `covers::dominant` `covers.rs:51`: miniatura 16x16, ignora preto/branco, limita luminosidade 0.25-0.4 e saturação.
 - Resultado chega em `apply_cover` `main.rs:660` e vai para `list-color` / `artist-color` quando a URL bate. Também fica em `COLORS`.
@@ -185,6 +216,23 @@ Todos em `main.rs`, só para teste. Rodar sempre oculto (ver CLAUDE.md).
 - Barra de título escura (Windows): `titlebar::darken` `titlebar.rs:5`, chamado em `main.rs:212`.
 - Tema: `ui/theme.slint`. Ícones: `ui/icons.slint`. Contêiner de painel: `ui/panel.slint`.
 - Capas: `Covers::start` `covers.rs:111`, `fetch` `:73` (só https, limite 5 MB, `catch_unwind` na decodificação). Testes em `covers.rs:86`.
+
+## Módulos novos
+
+- `src/listsort.rs`: lógica pura de ordenar e filtrar a lista aberta (Title, Album, Date, Duration).
+- `src/volume.rs`: nível do ícone (mudo, baixo, médio, alto), mudo/restaurar e passo da roda do mouse.
+- `src/search.rs`: card "Top result" e buscas recentes (lista pura e arquivo em `%LOCALAPPDATA%/godrify`, teto de 10 itens).
+- `src/podcast.rs`: parse de shows e episódios da Web API, rótulos de duração e descrição.
+- `src/library.rs`: modos de visão (`ViewMode`: list, compact, grid) e leitura de `GODRIFY_LIBCOLLAPSED`, além de filtro, busca e ordem.
+- `src/grid.rs`: colunas da grade (cards de 180 px no mínimo) e posição de cada card.
+
+## Telas novas (Slint)
+
+- `ui/miniplayer.slint`: janela de 340x340 sempre no topo, com capa, controles e progresso.
+- `ui/shortcuts.slint`: modal "Keyboard shortcuts". Lista única de atalhos, igual ao `FocusScope` de `app.slint`.
+- `ui/fullplayer.slint`: player em tela cheia como overlay dentro da janela, não o fullscreen do SO.
+- `ui/sidebar.slint`, modo recolhido: `collapsed` mostra só as capas, em 72px de largura.
+- `ui/sidebar.slint`, modo grade: `grid-mode` vale quando `view` é grade e a barra não está recolhida. Usa `Flickable` no lugar da `ListView`.
 
 ## Pontos de atenção (achados na leitura)
 
