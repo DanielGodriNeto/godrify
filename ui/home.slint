@@ -10,7 +10,7 @@ component Chip inherits Rectangle {
     height: 32px;
     width: chip-text.preferred-width + 24px;
     border-radius: Theme.radius-full;
-    animate background { duration: Theme.duration-fast; }
+    animate background { duration: Theme.duration-fast; easing: Theme.ease-standard; }
     background: root.selected ? #ffffff : (chip-area.has-hover ? Theme.chip-hover : Theme.chip-bg);
     chip-area := TouchArea { }
     chip-text := Text {
@@ -30,7 +30,7 @@ component ShortcutTile inherits Rectangle {
     border-radius: Theme.radius-base;
     background: tile-area.has-hover ? #ffffff33 : #ffffff1a;
     clip: true;
-    animate background { duration: Theme.duration-long; }
+    animate background { duration: Theme.duration-long; easing: Theme.ease-standard; }
     tile-area := TouchArea { clicked => { root.activated(); } }
     HorizontalLayout {
         spacing: Theme.spacing-tighter;
@@ -68,7 +68,7 @@ component ShortcutTile inherits Rectangle {
         border-radius: Theme.radius-full;
         background: Theme.accent;
         opacity: tile-area.has-hover || play-area.has-hover ? 1 : 0;
-        animate opacity { duration: Theme.duration-medium; }
+        animate opacity { duration: Theme.duration-medium; easing: Theme.ease-standard; }
         Icon {
             d: Shapes.play;
             size: 16px;

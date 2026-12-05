@@ -22,14 +22,16 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - [ ] Velocidade: tirar `sleep(700ms)` do Transfer (`src/main.rs:575`) e `sleep(300ms)` pós-comando (`:587`) do worker; poll não pode parar
 - [ ] Bug: `seek`/`set_volume` usam device `None` (`src/spotify.rs:370,374`); usar `device_id` como toggle/skip
 - [ ] Bug: `list_count` vaza da lista anterior em álbum (`src/main.rs:414,445,720`)
-- [ ] Paridade lote A (cores/medidas, ver SPEC §6 #1,2,5,6,9,10): linha selecionada #ffffff24 / hover #ffffff1a; margem Home 16px (24px ≥1024); degradê do header 232px + overlay preto 60%; trilho do progresso #ffffff1a; action bar 56px padding 12/24; chip #ffffff1a + hover .1s
-- [ ] Paridade lote B (motion/sombra, SPEC #4,7,8): easing cubic-bezier(.3,0,0,1) nos animate; sombra do menu (y16 b24 + y6 b8); sombra da capa blur 60
+- [ ] Paridade lote B (motion/sombra, SPEC #4,7,8) + header escurece até embaixo (sem degrau duro com a faixa de 232px): easing cubic-bezier(.3,0,0,1) nos animate; sombra do menu (y16 b24 + y6 b8); sombra da capa blur 60
 - [ ] Paridade lote C (SPEC #3): cards da Home com fundo #181818 e botão play verde que sobe 8px em .2s no hover
 - [ ] Paridade lote D: 7 lacunas menores da SPEC §6 (fontes 13/15 fora da escala, raio 6 dos cards, durações 100/200, scrollbar)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
 - [ ] Limpeza: unificar `Chip` (home/sidebar) e `PlayButton` (playerbar/tracklist); extrair `match cmd` do `worker` (`src/main.rs:500`); device type sem `format!("{:?}")`
 
 ## Feito
+- [x] Hook GODRIFY_VIEW + faixa de 232px abaixo do header (bb04af2, 2026-12-05)
+- [x] Paridade lote A: estados da linha, margem Home, faixa do header, trilho, action bar, chips (5998cba, 2026-12-05)
+- [x] Repo privado godrify-ref (SPEC + shots, raw/ fora do git) (2026-12-05)
 - [x] Hook GODRIFY_SNAPSHOT (b4006f6, 2026-12-05)
 - [x] SPEC de referência (../godrify-ref/SPEC.md, CSS do xpui.spa; JS não minerado) (2026-12-05)
 - [x] Verificação: build 0 warnings, app sobe logado sem erros de API (2026-12-05)

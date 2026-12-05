@@ -42,7 +42,7 @@ component PlayButton inherits Rectangle {
     border-radius: 16px;
     background: Theme.text;
     transform-scale: area.has-hover ? 1.04 : 1.0;
-    animate transform-scale { duration: Theme.duration-short; }
+    animate transform-scale { duration: Theme.duration-short; easing: Theme.ease-standard; }
     Icon {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
@@ -253,9 +253,16 @@ export component PlayerBar inherits Rectangle {
         Rectangle {
             background: #282828;
             border-radius: Theme.radius-base;
-            drop-shadow-blur: 16px;
-            drop-shadow-color: #00000066;
-            drop-shadow-offset-y: 4px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000050;
+            drop-shadow-offset-y: 16px;
+        }
+        Rectangle {
+            background: #282828;
+            border-radius: Theme.radius-base;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000050;
+            drop-shadow-offset-y: 6px;
             VerticalLayout {
                 padding: 4px;
                 Rectangle {

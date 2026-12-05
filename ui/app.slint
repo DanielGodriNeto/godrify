@@ -260,9 +260,16 @@ export component App inherits Window {
         Rectangle {
             background: #282828;
             border-radius: Theme.radius-base;
-            drop-shadow-blur: 16px;
-            drop-shadow-color: #00000066;
-            drop-shadow-offset-y: 4px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000050;
+            drop-shadow-offset-y: 16px;
+        }
+        Rectangle {
+            background: #282828;
+            border-radius: Theme.radius-base;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000050;
+            drop-shadow-offset-y: 6px;
             menu-fs := FocusScope {
                 init => { self.focus(); }
                 key-pressed(e) => {

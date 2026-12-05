@@ -167,7 +167,7 @@ export component PlayButton inherits Rectangle {
     border-radius: 28px;
     background: Theme.accent;
     transform-scale: area.has-hover ? 1.04 : 1.0;
-    animate transform-scale { duration: Theme.duration-short; }
+    animate transform-scale { duration: Theme.duration-short; easing: Theme.ease-standard; }
     area := TouchArea { clicked => { root.clicked(); } }
     Icon { d: Shapes.play; size: 24px; x: 17px; y: 16px; fill: #000000; }
 }
@@ -208,6 +208,11 @@ export component TrackList inherits Panel {
             background: root.is-liked ? #5038a0 : root.header-color;
         }
         Rectangle {
+            y: 0px;
+            height: 276px;
+            background: @linear-gradient(180deg, #00000000 0%, Theme.header-overlay 100%);
+        }
+        Rectangle {
             y: 276px;
             height: Theme.header-band-h;
             background: @linear-gradient(180deg, root.is-liked ? #5038a0 : root.header-color 0%, Theme.background-base 100%);
@@ -234,7 +239,7 @@ export component TrackList inherits Panel {
                         height: 232px;
                         border-radius: Theme.radius-small;
                         background: root.is-liked ? @linear-gradient(135deg, #450af5 0%, #c4efd9 100%) : Theme.elevated;
-                        drop-shadow-blur: 30px;
+                        drop-shadow-blur: 60px;
                         drop-shadow-offset-y: 4px;
                         drop-shadow-color: #00000080;
                         clip: true;
