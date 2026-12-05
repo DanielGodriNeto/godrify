@@ -22,6 +22,15 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
 
+- [ ] F9 Ordenar e filtrar dentro da lista aberta (playlist, Liked, álbum): cabeçalho clicável Title/Album/Date added/Duration e campo "Filter in list"; tudo no cliente, só leitura (M)
+- [ ] F10 Botão mudo + ícone de volume por nível + roda do mouse no slider (usa set_volume, sem escopo novo) (S)
+- [ ] F11 Busca: card "Top result" e buscas recentes guardadas só localmente, sem mexer em dados do Spotify (M)
+- [ ] F12 Álbum: rodapé com data, gravadora e copyright (já vêm na API); artista: chip "Appears on" (include_groups) (M)
+- [ ] F13 Biblioteca: sidebar recolhida (~72px) e modos lista/compacto/grade (F4 deixou a grade de fora) (M)
+- [ ] F14 Player em tela cheia: capa grande, cor dominante já existente, controles e fila curta; só UI mais play/seek (M)
+- [ ] F15 Atalhos: modal "Keyboard shortcuts" (Ctrl+/ ou menu) listando os atalhos do F1 (S)
+- [ ] F16 Podcasts: chip "Shows" na biblioteca (GET /me/shows, user-library-read) + página do show com episódios e tocar episódio (L)
+
 ## Feito
 - [x] F8 Mini player: janela 340x340 sempre no topo, capa, título, controles, curtir, progresso; botão na barra; hook GODRIFY_MINI (6ac77c9, 2026-12-05). Falta: clique/fechar reais
 - [x] F7 Tocadas recentemente (sem repetidas, coluna "Played") e Mais ouvidas (faixas e artistas, chips de período); prateleira "Your top tracks" na Home; src/feed.rs (2026-12-05)

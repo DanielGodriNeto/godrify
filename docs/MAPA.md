@@ -11,13 +11,14 @@ O áudio toca no app oficial. O Godrify só manda comandos e mostra o estado.
 flowchart LR
   subgraph UI["Thread da UI (Slint event loop)"]
     SL["ui/*.slint<br/>App (app.slint)"]
+    MINI["MiniPlayer (miniplayer.slint)<br/>janela 2, sempre no topo"]
     WIRE["main.rs: wire_* / show / open_*<br/>apply_now / apply_cover"]
-    TL["thread_local: TRACKS, PLAYLISTS,<br/>POPULAR, DISCO, MENU, COLORS, HISTORY..."]
+    TL["thread_local: TRACKS, PLAYLISTS,<br/>POPULAR, DISCO, LIBRARY, FOUND_*, MENU, COLORS, HISTORY..."]
     TICK["Timer 250 ms<br/>POS_CLOCK"]
   end
   subgraph W["Thread worker (main.rs:500)"]
     LOOP["loop: recv_timeout 1 s<br/>Cmd -> spotify::* ; senão now_playing"]
-    SUB["threads curtas:<br/>load_tracks / load_album / load_artist<br/>load_playlists / load_home"]
+    SUB["threads curtas:<br/>load_tracks / load_album / load_artist / load_feed<br/>load_playlists / load_saved_albums / load_home"]
   end
   SP["spotify.rs<br/>rspotify PKCE + JSON cru"]
   API[("Spotify Web API")]
@@ -34,6 +35,7 @@ flowchart LR
   LOOP -- "upgrade_in_event_loop" --> WIRE
   SUB -- "upgrade_in_event_loop" --> WIRE
   WIRE -- "set_* / VecModel" --> SL
+  WIRE -- "sync_mini" --> MINI
   WIRE <--> TL
   SUB -- "covers.request(url)" --> CV
   CV <--> CDN
@@ -60,7 +62,12 @@ Regras do fluxo:
 | Menu de contexto | `MENU`, `MENU_TARGET` `main.rs:116-117` | `wire_menus` |
 | Cor por capa | `COLORS` `main.rs:110` | `apply_cover` |
 | Posição interpolada | `POS_CLOCK` `main.rs:120` + Timer `main.rs:200` | `apply_now`, `on_seek` |
-| Fila aberta? | `QUEUE_OPEN` `main.rs:37` | `on_queue_toggled` |
+| Fila aberta? / Now playing view aberta? | `QUEUE_OPEN`, `NPV_OPEN` `main.rs:40-42` | `on_queue_toggled`, `npv_toggled` |
+| Biblioteca sem filtro (playlists + álbuns salvos) | `LIBRARY` `main.rs:107`; `PLAYLISTS` é a vista filtrada | `load_playlists`, `load_saved_albums`, `refresh_library` |
+| Discografia completa / recorte do chip | `DISCO_ALL` / `DISCO` | `load_artist`, `show_disco` |
+| Resultados de busca por categoria | `FOUND_ARTISTS/ALBUMS/PLAYLISTS`, `SEARCH_SHELVES` | `show_search` |
+| Vistas Recent / Top | `RECENT`, `TOP_TRACKS`, `TOP_ARTISTS` | `load_feed` |
+| Mini player | `MINI` (janela criada no 1º clique) | `set_mini_visible`, `sync_mini` |
 | Token e client id | `~/.config/godrify/` (não abrir) | `spotify.rs` |
 
 ## Features
@@ -104,7 +111,7 @@ Regras do fluxo:
 ### Busca
 - Slint: `TopBar` `ui/topbar.slint:25` (`search(q)` a cada digitada, `focus-search` `:35`), `SearchView` `ui/search.slint:25`.
 - `app.slint`: `search(q)` navega para `search` (ou `home` se vazio) e chama `root.search(q)`.
-- `Cmd::Search` -> `run_search` `main.rs:838` -> `spotify::search` `spotify.rs:283` (10 faixas, só faixas).
+- `Cmd::Search` -> `run_search` -> `spotify::search_all` (faixas, artistas, álbuns, playlists; ver "Busca por categorias").
 - Resposta velha é ignorada comparando `search-query` (`main.rs:850`).
 
 ### Barra do player
@@ -122,6 +129,52 @@ Regras do fluxo:
 - Dispositivos: `on_open_devices` / `on_transfer` `main.rs:351-353`, `load_devices` `:615`, `spotify::devices` `spotify.rs:342`, `transfer` `:354`. Slint: `devices-popup` `ui/playerbar.slint:248`, `show-devices` `:130`.
 - Escolha do device para tocar: `device_id` `spotify.rs:292` (ativo, senão primeiro Computer).
 
+### Busca por categorias
+- `search_all` `spotify.rs:408` devolve `SearchData` (faixas, artistas, álbuns, playlists). `run_search` `main.rs:1381` -> `show_search` `:1407` preenche `FOUND_*` e `SEARCH_SHELVES`.
+- Slint: `SearchView` `ui/search.slint:26`, `SongRow` `:7`. Chips de filtro (`Chip` `ui/shared.slint:12`). Mostra mensagem de erro/vazio em `msg`.
+- Antiga `spotify::search` (só faixas) continua para o fluxo simples.
+
+### Biblioteca com filtros
+- `src/library.rs`: lógica pura e testada. `Filter` (Todos/Playlists/Álbuns), `Sort` (Recentes/A-Z/Criador), `visible()` devolve índices, `liked_visible()` decide se "Liked Songs" aparece.
+- `refresh_library` `main.rs:1460` aplica filtro, busca e ordem sobre `LIBRARY` e reseta `PLAYLISTS`.
+- Álbuns salvos: `load_saved_albums` `main.rs:1438` -> `spotify::saved_albums_page` `spotify.rs:373`. Reusa `PlaylistRow` (owner = artistas).
+- Slint: chips, campo de busca e menu de ordem em `ui/sidebar.slint` (`Sidebar` `:55`, `LibraryRow` `:9`).
+- Fora: chip Artistas (precisa de `user-follow-read`).
+
+### Recently played e Top (feed)
+- `src/feed.rs`: faixas de tempo (`RANGES`, `range_api`), `relative_time`/`played_ago`, `dedupe_by_key` (Recent sem repetidas), `canonical`/`slint_view` (roteamento do "Show all").
+- Rotas: `navigate("recent", "")` e `navigate("top", "tracks"|"artists")`. `open_feed` `main.rs:619`, chips `wire_chips` `:650`, worker `Cmd::LoadFeed(Feed, epoch)` -> `load_feed` `:1216`.
+- A Home mostra a prateleira "Your top tracks" (`TOP_TRACKS`, `track_card` `:1514`).
+
+### Grade "Show all"
+- `src/grid.rs`: `columns(width)` = largura/180, `row`, `col` (testados).
+- `GridView` `ui/grid.slint:7` (cards `ShelfCard` + chips opcionais). `open_grid` `main.rs:604`. Rota `navigate("grid", <título>)`.
+- Usada pelas prateleiras da Home, resultados da busca e discografia do artista.
+
+### Discografia do artista
+- Chips Populares / Álbuns / Singles e EPs / Compilações em `ui/artist.slint`. `spotify::disco_select` `spotify.rs:119` recorta `DISCO_ALL` (Populares sem edições repetidas). `show_disco` `main.rs:1328`. Paginação 10x6.
+- EP = single com 4+ faixas (palpite).
+
+### Painel "Tocando agora"
+- Slint: `NowPlayingView` `ui/nowplaying.slint:13` (capa, título, card do artista com seguidores, próximos 3 da fila), dentro de `RightPanel` `ui/rightpanel.slint:44` (`QueueRow` `:5`).
+- `Cmd::Npv(artist_id)` -> `load_npv_artist` `main.rs:992` (cache por artista no worker), `clear_npv_artist` `:1014`, `followers_label` `:1024`.
+- Sem bio e ouvintes mensais (fora da API).
+
+### Mini player
+- `MiniPlayer` `ui/miniplayer.slint:7`: janela 340x340 sempre no topo, capa, título, controles, curtir, progresso.
+- `set_mini_visible` `main.rs:1090` cria a janela no 1º clique e depois só mostra/esconde. `wire_mini` `:1079`, `sync_mini` `:1064` (copia o estado do `App`).
+
+### Ganchos de teste (variáveis de ambiente)
+Todos em `main.rs`, só para teste. Rodar sempre oculto (ver CLAUDE.md).
+- `GODRIFY_SNAPSHOT=<png>` (+ `GODRIFY_SNAPSHOT_DELAY_MS`, padrão 8000; `GODRIFY_SIZE=WxH`): `snapshot_hook` `main.rs:272` salva a janela e sai.
+- `GODRIFY_VIEW`: `open_test_view` `:367`. Valores: `liked`, `recent`, `top:tracks|artists`, `album:<id>`, `playlist:<id>`, `artist:<id>`, `search:<texto>`, `showall:artist:<id>:<popular|albums|singles|compilations>` (`open_test_showall` `:387`).
+- `GODRIFY_KEYS="ctrl+right,space"`: `keys_hook` `:310` injeta teclas na janela (em processo) a cada 500 ms, loga `KEY <combo> search_focused=<bool>` e sai. `press_combo` `:328`.
+- `GODRIFY_DRYRUN=1`: não manda comandos de playback nem usa rede onde aplicável (usar com KEYS e RIGHTPANEL=seed).
+- `GODRIFY_RIGHTPANEL=1|seed`: abre o painel; `seed` preenche com dados falsos (`seed_npv` `:354`).
+- `GODRIFY_MINI=<png>`: `mini_hook` `:1114` mostra o mini player e salva o print dele.
+- `GODRIFY_DISCO=<0-3>` (chip da discografia) e `GODRIFY_SCROLL=<n>` (rolagem do artista).
+- `GODRIFY_LIBFILTER` / `GODRIFY_LIBSORT` / `GODRIFY_LIBQUERY`: `open_test_library` `:1472` fixa filtro, ordem e busca da biblioteca.
+
 ### Cor do cabeçalho
 - `covers::dominant` `covers.rs:51`: miniatura 16x16, ignora preto/branco, limita luminosidade 0.25-0.4 e saturação.
 - Resultado chega em `apply_cover` `main.rs:660` e vai para `list-color` / `artist-color` quando a URL bate. Também fica em `COLORS`.
@@ -134,6 +187,8 @@ Regras do fluxo:
 - Capas: `Covers::start` `covers.rs:111`, `fetch` `:73` (só https, limite 5 MB, `catch_unwind` na decodificação). Testes em `covers.rs:86`.
 
 ## Pontos de atenção (achados na leitura)
+
+Aviso: os números de linha das seções antigas (Login até Outros) vêm da primeira leitura e `main.rs` cresceu de ~900 para ~1600 linhas. Confirme com o codegraph ou `grep` pelo nome do símbolo. As seções novas (Busca por categorias em diante) estão atuais. Os pontos abaixo também são da primeira leitura: parte já foi resolvida (limpeza `2d03486`, `ef7084e`, velocidade `0226049`, `807c296`).
 
 - `main.rs:35-39`: comentário de `LOAD_GEN` ficou preso em cima de `QUEUE_OPEN`. Trocar de lugar.
 - `main.rs:500`: `worker` tem ~100 linhas. Extrair o `match cmd` para `handle(cmd, ...)`.
