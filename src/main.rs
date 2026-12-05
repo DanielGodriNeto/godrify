@@ -303,6 +303,7 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
     app.window().set_size(slint::LogicalSize::new(w, h));
     open_test_view(app, tx);
     open_test_library(app);
+    seed_home();
     open_test_listsort(app);
     if let Ok(i) = std::env::var("GODRIFY_DISCO") {
         app.invoke_disco_filter_selected(i.parse().unwrap_or(0));
@@ -1911,6 +1912,17 @@ fn seed_library() {
     };
     let rows = [("Road Trip", "playlist", "me"), ("Abbey Road", "album", "The Beatles"), ("Chill Vibes", "playlist", "Ann"), ("Discovery", "album", "Daft Punk"), ("Gym", "playlist", "me"), ("Nevermind", "album", "Nirvana"), ("Tech Weekly", "show", "Acme Media"), ("The Long Walk", "show", "Jane Doe")];
     LIBRARY.with(|l| l.borrow_mut().extend(rows.iter().map(|(n, k, c)| item(n, k, c))));
+}
+
+/// GODRIFY_HOMESEED=1 (com GODRIFY_DRYRUN=1): enche a Home com cards falsos, sem rede.
+fn seed_home() {
+    if std::env::var_os("GODRIFY_HOMESEED").is_none() || std::env::var_os("GODRIFY_DRYRUN").is_none() { return; }
+    let card = |kind: &str, n: usize| CardItem { id: format!("{kind}{n}").into(), kind: kind.into(), title: format!("Seeded {kind} {n}").into(), subtitle: "Some subtitle text".into(), ..Default::default() };
+    let cards = |kind: &str| (0..12).map(|n| card(kind, n)).collect::<Vec<_>>();
+    PLAYLIST_CARDS.with(|m| m.reset(cards("playlist")));
+    RECENT.with(|m| m.reset(cards("album")));
+    ARTISTS.with(|m| m.reset(cards("artist")));
+    refresh_home();
 }
 
 fn playlist_card(p: &PlaylistItem) -> CardItem {

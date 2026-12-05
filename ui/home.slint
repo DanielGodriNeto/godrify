@@ -76,10 +76,10 @@ export component ShelfCard inherits Rectangle {
     animate background { duration: Theme.duration-long; easing: Theme.ease-standard; }
     card-area := TouchArea { clicked => { root.activated(); } }
     VerticalLayout {
-        padding: Theme.spacing-tighter;
+        padding: Theme.spacing-base;
         spacing: Theme.spacing-tighter-2;
         Rectangle {
-            height: root.card-w - 2 * Theme.spacing-tighter;
+            height: root.card-w - 2 * Theme.spacing-base;
             border-radius: root.item.kind == "artist" ? Theme.radius-full : Theme.radius-base;
             background: Theme.elevated;
             clip: true;
@@ -105,8 +105,8 @@ export component ShelfCard inherits Rectangle {
     }
     card-play := Rectangle {
         // Canto inferior direito da capa (capa = card-w - 2*16, padding 16, offset 8).
-        x: root.width - Theme.spacing-tighter - 8px - Theme.card-play-size;
-        y: Theme.spacing-tighter + (root.card-w - 2 * Theme.spacing-tighter) - 8px - Theme.card-play-size + (root.hovered ? 0px : 8px);
+        x: root.width - Theme.spacing-base - 8px - Theme.card-play-size;
+        y: Theme.spacing-base + (root.card-w - 2 * Theme.spacing-base) - 8px - Theme.card-play-size + (root.hovered ? 0px : 8px);
         width: Theme.card-play-size;
         height: Theme.card-play-size;
         border-radius: Theme.radius-full;
@@ -233,7 +233,7 @@ export component HomeView inherits Rectangle {
                 padding-left: root.margin;
                 padding-right: root.margin;
                 padding-bottom: Theme.spacing-looser-2;
-                spacing: Theme.spacing-looser-2;
+                spacing: Theme.spacing-looser;
                 Rectangle {
                     property <length> tile-width: (self.width - (root.shortcut-cols - 1) * Theme.gap) / root.shortcut-cols;
                     height: root.shortcuts.length == 0 ? 0px : Math.ceil(root.shortcuts.length / root.shortcut-cols) * 72px - Theme.gap;

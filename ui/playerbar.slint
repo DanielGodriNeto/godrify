@@ -46,6 +46,8 @@ component TimeLabel inherits Text {
 export component Slider inherits Rectangle {
     in property <float> value;
     in property <bool> live;
+    // Tooltip com o valor em % acima do knob (SPEC: entra em .1s, sai em .4s).
+    in property <bool> tip;
     callback changed(float);
     property <float> frac: clamp(area.mouse-x / area.width, 0, 1);
     property <float> shown: area.pressed ? root.frac : clamp(root.value, 0, 1);
@@ -71,6 +73,23 @@ export component Slider inherits Rectangle {
         height: 12px;
         border-radius: 6px;
         background: Theme.text;
+    }
+    Rectangle {
+        x: parent.width * root.shown - self.width / 2;
+        y: -self.height - 6px;
+        width: 40px;
+        height: 24px;
+        border-radius: Theme.radius-base;
+        background: Theme.elevated;
+        opacity: root.tip && root.hot ? 1 : 0;
+        animate opacity { duration: root.hot ? Theme.duration-fast : 400ms; }
+        Text {
+            text: "\{Math.round(root.shown * 100)}%";
+            color: Theme.text;
+            font-size: Theme.font-marginal;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     area := TouchArea {
         moved => { if (root.live && self.pressed) { root.changed(root.frac); } }
@@ -229,7 +248,7 @@ export component PlayerBar inherits Rectangle {
                 }
                 VerticalLayout {
                     alignment: center;
-                    Slider { live: true; value: root.volume; changed(f) => { root.set-volume(f); } }
+                    Slider { live: true; tip: true; value: root.volume; changed(f) => { root.set-volume(f); } }
                 }
             }
             IconButton { shape: Shapes.fullscreen; clicked => { root.open-full(); } }
