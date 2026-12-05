@@ -21,10 +21,10 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 ## Fila (prioridade de cima para baixo)
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
-
-- [ ] F16 Podcasts: chip "Shows" na biblioteca (GET /me/shows, user-library-read) + página do show com episódios e tocar episódio (L)
+- [ ] Fix: episódio tocando vem com uri vazia em row_from_item (spotify.rs): linha não destaca, player só mostra título, coração não faz nada; erro de load_show/load_album sem checagem de época aparece em outra página (S)
 
 ## Feito
+- [x] F16 Podcasts: chip Podcasts (GET /me/shows, escopo já existente), página do show com episódios paginados (erro mantém o parcial), tocar episódio por spotify:episode; src/podcast.rs; hook GODRIFY_VIEW=show:<id> e show:seed com DRYRUN (83c4ee8, 2026-12-05). Falta: ver com API real (429), capas reais
 - [x] F13 Biblioteca: recolher para 72px (ícone do topo), modos lista/compacto/grade (ícone ao lado de Recents); hooks GODRIFY_LIBVIEW/LIBCOLLAPSED/LIBSEED (só com DRYRUN); fix: janela não fica mais presa na largura mínima (ac5c39f, 2026-12-05). Falta: cliques reais, capas redondas de artista, filtro ativo invisível quando recolhida, modo não persiste
 - [x] Fix: álbum pagina faixas além de 50 (até 10 páginas, total do tracks.total); página extra com erro fica com o parcial (2d65874, 2026-12-05)
 - [x] F14 Player em tela cheia (overlay na janela, não fullscreen do SO): cor da capa, capa grande, título, "Playing from", controles, progresso, volume; Esc/minimizar fecham; hook GODRIFY_FULLSCREEN=1 (0ca885e, 2026-12-05). Falta: cliques reais; Esc depende do foco
