@@ -1,0 +1,118 @@
+import { Theme } from "theme.slint";
+
+struct ShortcutRow { name: string, keys: [string] }
+struct ShortcutSection { title: string, rows: [ShortcutRow] }
+
+// Fonte unica da lista. Manter igual ao FocusScope de app.slint.
+global ShortcutData {
+    out property <[ShortcutSection]> sections: [
+        { title: @tr("Basic"), rows: [
+            { name: @tr("Show keyboard shortcuts"), keys: ["Ctrl", "/"] },
+            { name: @tr("Search"), keys: ["Ctrl", "K"] },
+            { name: @tr("Search (alternative)"), keys: ["Ctrl", "L"] },
+        ] },
+        { title: @tr("Playback"), rows: [
+            { name: @tr("Play / pause"), keys: ["Space"] },
+            { name: @tr("Next track"), keys: ["Ctrl", "→"] },
+            { name: @tr("Previous track"), keys: ["Ctrl", "←"] },
+            { name: @tr("Seek forward 5 seconds"), keys: ["Shift", "→"] },
+            { name: @tr("Seek backward 5 seconds"), keys: ["Shift", "←"] },
+            { name: @tr("Volume up"), keys: ["Ctrl", "↑"] },
+            { name: @tr("Volume down"), keys: ["Ctrl", "↓"] },
+            { name: @tr("Like / unlike current track"), keys: ["Alt", "Shift", "B"] },
+            { name: @tr("Toggle shuffle"), keys: ["Ctrl", "S"] },
+            { name: @tr("Cycle repeat"), keys: ["Ctrl", "R"] },
+        ] },
+        { title: @tr("Navigation"), rows: [
+            { name: @tr("Go back"), keys: ["Alt", "←"] },
+            { name: @tr("Go forward"), keys: ["Alt", "→"] },
+        ] },
+        { title: @tr("Layout"), rows: [
+            { name: @tr("Close this dialog"), keys: ["Esc"] },
+        ] },
+    ];
+}
+
+component KeyCap inherits Rectangle {
+    in property <string> label;
+    height: 28px;
+    width: Math.max(28px, cap-text.preferred-width + 16px);
+    border-radius: 4px;
+    background: Theme.highlight;
+    border-width: 1px;
+    border-color: #ffffff29;
+    cap-text := Text {
+        text: root.label;
+        color: Theme.text;
+        font-size: Theme.font-marginal;
+        font-weight: Theme.font-weight-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component ShortcutsModal inherits Rectangle {
+    callback close();
+    background: #000000b3;
+    // Backdrop: engole cliques e fecha.
+    TouchArea { clicked => { root.close(); } }
+    dialog := Rectangle {
+        width: Math.min(560px, root.width - 32px);
+        height: Math.min(root.height * 0.8, content.preferred-height + 80px);
+        background: Theme.elevated;
+        border-radius: 8px;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000080;
+        TouchArea { }  // cliques dentro do dialogo nao fecham
+        Text {
+            x: 24px; y: 20px;
+            text: @tr("Keyboard shortcuts");
+            color: Theme.text;
+            font-size: Theme.font-title-small;
+            font-weight: Theme.font-weight-bold;
+        }
+        Rectangle {
+            x: parent.width - 48px; y: 16px; width: 32px; height: 32px;
+            border-radius: 16px;
+            background: close-area.has-hover ? Theme.hover : transparent;
+            Text { text: "×"; color: Theme.text; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+            close-area := TouchArea { clicked => { root.close(); } }
+        }
+        Flickable {
+            x: 0px; y: 64px;
+            width: parent.width;
+            height: parent.height - 64px;
+            content-height: content.preferred-height + 16px;
+            content := VerticalLayout {
+                padding-left: 24px; padding-right: 24px; padding-bottom: 16px;
+                spacing: 4px;
+                for section in ShortcutData.sections : VerticalLayout {
+                    spacing: 0px;
+                    Text {
+                        height: 40px;
+                        text: section.title;
+                        color: Theme.text;
+                        font-size: Theme.font-body;
+                        font-weight: Theme.font-weight-bold;
+                        vertical-alignment: center;
+                    }
+                    for row in section.rows : HorizontalLayout {
+                        height: 40px;
+                        Text {
+                            text: row.name;
+                            color: Theme.subdued;
+                            font-size: Theme.font-small;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            alignment: end;
+                            for k in row.keys : KeyCap { label: k; y: (parent.height - self.height) / 2; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

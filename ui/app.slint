@@ -11,6 +11,7 @@ import { NowPlayingView } from "nowplaying.slint";
 import { ArtistView } from "artist.slint";
 import { HomeView, CardItem, Shelf } from "home.slint";
 import { GridView } from "grid.slint";
+import { ShortcutsModal } from "shortcuts.slint";
 import { GridMath } from "shared.slint";
 
 export struct MenuEntry { label: string, action: string }
@@ -19,6 +20,7 @@ export { TrackItem, PlaylistItem, CardItem, Shelf, DeviceItem, GridMath }
 
 export component App inherits Window {
     in-out property <[TrackItem]> tracks;
+    in-out property <bool> shortcuts-open;
     in-out property <string> status;
     in-out property <string> now-title;
     in-out property <string> now-artist;
@@ -180,7 +182,12 @@ export component App inherits Window {
     fs := FocusScope {
       key-pressed(e) => {
         // Atalhos globais. Texto digitado na busca nao chega aqui (o TextInput consome).
+        if (root.shortcuts-open) {
+            if (e.text == Key.Escape) { root.shortcuts-open = false; }
+            return accept;
+        }
         if (e.text == Key.Escape) { fs.focus(); return accept; }
+        if (e.modifiers.control && e.text == "/") { root.shortcuts-open = true; fs.focus(); return accept; }
         if (e.modifiers.alt && e.modifiers.shift) {
             if (e.text.to-lowercase() == "b") { root.toggle-like(); return accept; }
         } else if (e.modifiers.alt) {
@@ -382,6 +389,11 @@ export component App inherits Window {
                 if (root.queue-open && root.npv-open) { root.npv-open = false; root.npv-toggled(false); }
             }
         }
+    }
+    if root.shortcuts-open : ShortcutsModal {
+        width: root.width;
+        height: root.height;
+        close => { root.shortcuts-open = false; fs.focus(); }
     }
     }
 

@@ -345,7 +345,7 @@ fn keys_hook(app: &App) -> Option<Timer> {
         let Some(combo) = keys.get(next) else { return drop(slint::quit_event_loop()) };
         next += 1;
         press_combo(app.window(), combo);
-        eprintln!("KEY {combo} search_focused={}", app.get_search_focused());
+        eprintln!("KEY {combo} search_focused={} shortcuts_open={}", app.get_search_focused(), app.get_shortcuts_open());
     });
     Some(timer)
 }
