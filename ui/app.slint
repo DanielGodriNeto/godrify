@@ -60,6 +60,7 @@ export component App inherits Window {
     in-out property <[CardItem]> shortcuts;
     in-out property <[Shelf]> shelves;
     callback play-playlist(string);
+    callback play-context(string);
     callback play-track(string);
     callback play-from-list(string);
     callback play-all();
@@ -170,6 +171,7 @@ export component App inherits Window {
                     play(id, kind) => {
                         if (kind == "playlist") { root.play-playlist(id); }
                         else if (kind == "track") { root.play-track(id); }
+                        else if (kind == "album" || kind == "artist") { root.play-context("spotify:" + kind + ":" + id); }
                         else if (kind == "liked") { root.navigate("library", id); }
                     }
                 }
@@ -206,6 +208,7 @@ export component App inherits Window {
                     play-artist => { root.play-artist(); }
                     play-track(uri) => { root.play-popular(uri); }
                     open-album(id) => { root.navigate("album", id); }
+                    play-album(id) => { root.play-context("spotify:album:" + id); }
                 }
                 if root.view == "search" : SearchView {
                     results: root.search-results;

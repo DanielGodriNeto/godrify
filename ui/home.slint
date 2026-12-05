@@ -84,17 +84,20 @@ export component ShelfCard inherits Rectangle {
     in property <CardItem> item;
     in property <length> card-w: 180px;
     callback activated();
+    callback played();
     width: root.card-w;
     height: root.card-w + 78px;
     border-radius: Theme.radius-lg;
-    background: card-area.has-hover ? Theme.highlight : transparent;
+    property <bool> hovered: card-area.has-hover || card-play-area.has-hover;
+    background: root.hovered ? Theme.card-hover : transparent;
+    animate background { duration: Theme.duration-long; easing: Theme.ease-standard; }
     card-area := TouchArea { clicked => { root.activated(); } }
     VerticalLayout {
         padding: Theme.spacing-tighter;
         spacing: Theme.spacing-tighter-2;
         Rectangle {
             height: root.card-w - 2 * Theme.spacing-tighter;
-            border-radius: root.item.kind == "artist" ? Theme.radius-full : 6px;
+            border-radius: root.item.kind == "artist" ? Theme.radius-full : Theme.radius-base;
             background: Theme.elevated;
             clip: true;
             if root.item.kind == "playlist" && root.item.cover-url == "" : CoverPlaceholder { }
@@ -115,6 +118,31 @@ export component ShelfCard inherits Rectangle {
             overflow: elide;
             height: 40px;
             vertical-alignment: top;
+        }
+    }
+    card-play := Rectangle {
+        // Canto inferior direito da capa (capa = card-w - 2*16, padding 16, offset 8).
+        x: root.width - Theme.spacing-tighter - 8px - Theme.card-play-size;
+        y: Theme.spacing-tighter + (root.card-w - 2 * Theme.spacing-tighter) - 8px - Theme.card-play-size + (root.hovered ? 0px : 8px);
+        width: Theme.card-play-size;
+        height: Theme.card-play-size;
+        border-radius: Theme.radius-full;
+        background: card-play-area.pressed ? #1abc54 : (card-play-area.has-hover ? #3be477 : Theme.accent);
+        opacity: root.hovered ? 1 : 0;
+        animate opacity { duration: Theme.duration-200; easing: Theme.ease-standard; }
+        animate y { duration: Theme.duration-200; easing: Theme.ease-standard; }
+        accessible-role: button;
+        accessible-label: @tr("Play {}", root.item.title);
+        Icon {
+            d: Shapes.play;
+            size: 20px;
+            x: (parent.width - 20px) / 2;
+            y: (parent.height - 20px) / 2;
+            fill: #000000;
+        }
+        card-play-area := TouchArea {
+            enabled: root.hovered;
+            clicked => { root.played(); }
         }
     }
 }
@@ -162,6 +190,7 @@ export component ShelfSection inherits VerticalLayout {
                 card-w: i < root.fit ? root.card-w : 0px;
                 item: item;
                 activated => { root.item-open(item.id, item.kind); }
+                played => { root.item-play(item.id, item.kind); }
             }
         }
     }

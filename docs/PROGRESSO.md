@@ -24,6 +24,7 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - [ ] Bug: `list_count` vaza da lista anterior em álbum (`src/main.rs:414,445,720`)
 - [ ] Paridade lote B (motion/sombra, SPEC #4,7,8) + header escurece até embaixo (sem degrau duro com a faixa de 232px): easing cubic-bezier(.3,0,0,1) nos animate; sombra do menu (y16 b24 + y6 b8); sombra da capa blur 60
 - [ ] Paridade lote C (SPEC #3): cards da Home com fundo #181818 e botão play verde que sobe 8px em .2s no hover
+- [ ] Velocidade 2: cachear device_id (hoje 1 HTTP extra por seek/volume) e limitar o adiamento do poll (seek sem debounce pode adiar o now_playing durante um arrasto)
 - [ ] Paridade lote D: 7 lacunas menores da SPEC §6 (fontes 13/15 fora da escala, raio 6 dos cards, durações 100/200, scrollbar)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
 - [ ] Limpeza: unificar `Chip` (home/sidebar) e `PlayButton` (playerbar/tracklist); extrair `match cmd` do `worker` (`src/main.rs:500`); device type sem `format!("{:?}")`

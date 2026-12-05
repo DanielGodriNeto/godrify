@@ -16,6 +16,7 @@ export component ArtistView inherits Panel {
     callback play-artist();
     callback play-track(string);
     callback open-album(string);
+    callback play-album(string);
     property <bool> expanded;
     property <int> shown: root.expanded ? 10 : 5;
     property <length> banner-h: 340px;
@@ -116,6 +117,7 @@ export component ArtistView inherits Panel {
                 ShelfSection {
                     shelf: { title: @tr("Discography"), items: root.albums };
                     item-open(id, kind) => { root.open-album(id); }
+                    item-play(id, kind) => { root.play-album(id); }
                 }
             }
         }
