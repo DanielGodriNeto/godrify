@@ -51,6 +51,9 @@ pub struct AlbumData {
     pub name: String,
     pub artist: String,
     pub year: String,
+    /// Data de lancamento longa ("March 4, 2016") e linhas de copyright ("© 2016 X").
+    pub date_long: String,
+    pub copyrights: Vec<String>,
     pub cover_url: String,
     pub rows: Vec<TrackRow>,
 }
@@ -64,6 +67,8 @@ pub struct AlbumRow {
     pub date: String,
     /// `album_group` (album, single, compilation); cai em `album_type` quando a API nao manda.
     pub group: String,
+    /// `album_type` (album, single, compilation): rotulo dos cards de "appears_on", cujo grupo nao diz o tipo.
+    pub album_type: String,
     pub tracks: u32,
     pub cover_url: String,
 }
@@ -71,7 +76,8 @@ pub struct AlbumRow {
 impl AlbumRow {
     /// Rotulo do app oficial. A API nao tem tipo EP: single com 4+ faixas conta como EP.
     pub fn label(&self) -> &'static str {
-        match self.group.as_str() {
+        let kind = if self.group == "appears_on" { &self.album_type } else { &self.group };
+        match kind.as_str() {
             "single" if self.tracks >= 4 => "EP",
             "single" => "Single",
             "compilation" => "Compilation",
@@ -86,6 +92,7 @@ pub enum DiscoFilter {
     Albums,
     Singles,
     Compilations,
+    AppearsOn,
 }
 
 impl DiscoFilter {
@@ -94,6 +101,7 @@ impl DiscoFilter {
             1 => Self::Albums,
             2 => Self::Singles,
             3 => Self::Compilations,
+            4 => Self::AppearsOn,
             _ => Self::Popular,
         }
     }
@@ -123,8 +131,9 @@ pub fn disco_select(rows: &[AlbumRow], filter: DiscoFilter) -> Vec<AlbumRow> {
         DiscoFilter::Albums => newest_first(rows, "album"),
         DiscoFilter::Singles => newest_first(rows, "single"),
         DiscoFilter::Compilations => newest_first(rows, "compilation"),
+        DiscoFilter::AppearsOn => newest_first(rows, "appears_on"),
         DiscoFilter::Popular => {
-            let mut all: Vec<AlbumRow> = rows.to_vec();
+            let mut all: Vec<AlbumRow> = rows.iter().filter(|r| r.group != "appears_on").cloned().collect();
             all.sort_by(|a, b| b.date.cmp(&a.date));
             let mut ordered: Vec<AlbumRow> = all.first().cloned().into_iter().collect();
             ordered.extend(newest_first(rows, "album"));
@@ -665,6 +674,46 @@ fn artist_from_json(a: &serde_json::Value) -> Option<ArtistRow> {
     Some(ArtistRow { id: a["id"].as_str()?.to_owned(), name: a["name"].as_str()?.to_owned(), cover_url: pick_large(json_images(&a["images"])) })
 }
 
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/// "2016-03-04" -> "March 4, 2016"; "2016-03" -> "March 2016"; "2016" fica como esta; formato estranho volta intacto.
+pub fn long_date(raw: &str) -> String {
+    let parts: Vec<&str> = raw.split('-').collect();
+    let month = parts.get(1).and_then(|m| m.parse::<usize>().ok()).filter(|m| (1..=12).contains(m)).map(|m| MONTHS[m - 1]);
+    match (parts.as_slice(), month) {
+        ([y, _, d], Some(m)) => match d.parse::<u32>() {
+            Ok(d) => format!("{m} {d}, {y}"),
+            Err(_) => raw.to_owned(),
+        },
+        ([y, _], Some(m)) => format!("{m} {y}"),
+        _ => raw.to_owned(),
+    }
+}
+
+/// "N songs, X min Y sec" (com horas: "N songs, H hr M min").
+pub fn songs_duration(count: usize, total_ms: u64) -> String {
+    let noun = if count == 1 { "song" } else { "songs" };
+    let secs = total_ms / 1000;
+    let (h, m, s) = (secs / 3600, secs % 3600 / 60, secs % 60);
+    if h > 0 {
+        format!("{count} {noun}, {h} hr {m} min")
+    } else {
+        format!("{count} {noun}, {m} min {s} sec")
+    }
+}
+
+/// Linha de copyright como o app oficial: tipo C -> "© texto", P -> "℗ texto" (sem repetir o simbolo que o texto ja traz).
+pub fn copyright_line(kind: &str, text: &str) -> Option<String> {
+    let symbol = match kind {
+        "C" => '©',
+        "P" => '℗',
+        _ => return None,
+    };
+    let body = text.trim_start_matches(|c: char| c == '©' || c == '℗' || c.is_whitespace());
+    let body = ["(C)", "(P)", "(c)", "(p)"].iter().find_map(|p| body.strip_prefix(p)).unwrap_or(body).trim();
+    (!body.is_empty()).then(|| format!("{symbol} {body}"))
+}
+
 fn year_of(v: &serde_json::Value) -> String {
     v["release_date"].as_str().unwrap_or_default().chars().take(4).collect()
 }
@@ -693,7 +742,9 @@ pub fn album(sp: &AuthCodePkceSpotify, id: &str) -> Result<AlbumData, String> {
             })
         })
         .collect();
-    Ok(AlbumData { name: name.to_owned(), artist: artist.to_owned(), year: year_of(&v), cover_url: pick_large(json_images(&v["images"])), rows })
+    let date_long = long_date(v["release_date"].as_str().unwrap_or_default());
+    let copyrights = v["copyrights"].as_array().into_iter().flatten().filter_map(|c| copyright_line(c["type"].as_str()?, c["text"].as_str()?)).collect();
+    Ok(AlbumData { name: name.to_owned(), artist: artist.to_owned(), year: year_of(&v), date_long, copyrights, cover_url: pick_large(json_images(&v["images"])), rows })
 }
 
 pub fn artist(sp: &AuthCodePkceSpotify, id: &str) -> Result<ArtistData, String> {
@@ -723,10 +774,22 @@ const ALBUM_PAGE: usize = 10;
 const ALBUM_PAGES: usize = 6;
 
 pub fn artist_albums(sp: &AuthCodePkceSpotify, id: &str) -> Vec<AlbumRow> {
+    albums_of_groups(sp, id, "album,single,compilation", ALBUM_PAGES)
+}
+
+const APPEARS_ON_PAGES: usize = 2;
+
+/// "Appears on": so as 20 primeiras (a cauda longa nao compensa as chamadas); pedido so ao escolher o chip.
+pub fn artist_appears_on(sp: &AuthCodePkceSpotify, id: &str) -> Vec<AlbumRow> {
+    albums_of_groups(sp, id, "appears_on", APPEARS_ON_PAGES)
+}
+
+/// Ate `pages` paginas de 10 (limite da API) para os grupos pedidos.
+fn albums_of_groups(sp: &AuthCodePkceSpotify, id: &str, groups: &str, pages: usize) -> Vec<AlbumRow> {
     let mut out = Vec::new();
-    for page in 0..ALBUM_PAGES {
+    for page in 0..pages {
         let offset = (page * ALBUM_PAGE).to_string();
-        let params = [("include_groups", "album,single,compilation"), ("limit", "10"), ("offset", offset.as_str())];
+        let params = [("include_groups", groups), ("limit", "10"), ("offset", offset.as_str())];
         let Ok(v) = get_json(sp, &format!("artists/{id}/albums"), &params) else { break };
         let items: Vec<AlbumRow> = v["items"].as_array().into_iter().flatten().filter_map(album_from_json).collect();
         out.extend(items);
@@ -745,6 +808,7 @@ fn album_from_json(a: &serde_json::Value) -> Option<AlbumRow> {
         year: year_of(a),
         date: a["release_date"].as_str().unwrap_or_default().to_owned(),
         group: a["album_group"].as_str().or(a["album_type"].as_str()).unwrap_or("album").to_owned(),
+        album_type: a["album_type"].as_str().unwrap_or("album").to_owned(),
         tracks: a["total_tracks"].as_u64().unwrap_or(0) as u32,
         cover_url: pick_large(json_images(&a["images"])),
     })
@@ -777,7 +841,7 @@ mod tests {
     }
 
     fn alb(id: &str, date: &str, group: &str, tracks: u32) -> AlbumRow {
-        AlbumRow { id: id.into(), name: id.into(), year: date[..4].into(), date: date.into(), group: group.into(), tracks, cover_url: String::new() }
+        AlbumRow { id: id.into(), name: id.into(), year: date[..4].into(), date: date.into(), group: group.into(), album_type: group.into(), tracks, cover_url: String::new() }
     }
 
     fn ids(rows: &[AlbumRow]) -> Vec<&str> {
@@ -823,7 +887,50 @@ mod tests {
         assert_eq!(alb("x", "2020", "single", 5).label(), "EP");
         assert_eq!(alb("x", "2020", "single", 2).label(), "Single");
         assert_eq!(alb("x", "2020", "compilation", 9).label(), "Compilation");
+        let mut on = alb("x", "2020", "appears_on", 9);
+        assert_eq!(on.label(), "Album");
+        on.album_type = "compilation".into();
+        assert_eq!(on.label(), "Compilation");
+        on.album_type = "single".into();
+        on.tracks = 2;
+        assert_eq!(on.label(), "Single");
         assert_eq!(DiscoFilter::from_index(2), DiscoFilter::Singles);
         assert_eq!(DiscoFilter::from_index(99), DiscoFilter::Popular);
+    }
+
+    #[test]
+    fn appears_on_chip_is_separate_and_popular_ignores_it() {
+        let rows = [alb("a1", "2001", "album", 10), alb("x1", "2024", "appears_on", 12), alb("x2", "2022", "appears_on", 5)];
+        assert_eq!(ids(&disco_select(&rows, DiscoFilter::AppearsOn)), ["x1", "x2"]);
+        assert_eq!(ids(&disco_select(&rows, DiscoFilter::Popular)), ["a1"]);
+        assert!(disco_select(&rows, DiscoFilter::Albums).iter().all(|r| r.group == "album"));
+        assert_eq!(DiscoFilter::from_index(4), DiscoFilter::AppearsOn);
+    }
+
+    #[test]
+    fn long_date_handles_each_precision() {
+        assert_eq!(long_date("2016-03-04"), "March 4, 2016");
+        assert_eq!(long_date("1997-05-21"), "May 21, 1997");
+        assert_eq!(long_date("2016-03"), "March 2016");
+        assert_eq!(long_date("2016"), "2016");
+        assert_eq!(long_date(""), "");
+        assert_eq!(long_date("2016-13-04"), "2016-13-04");
+    }
+
+    #[test]
+    fn songs_duration_formats_min_sec_and_hours() {
+        assert_eq!(songs_duration(12, 3_210_000), "12 songs, 53 min 30 sec");
+        assert_eq!(songs_duration(1, 61_999), "1 song, 1 min 1 sec");
+        assert_eq!(songs_duration(30, 3_900_000), "30 songs, 1 hr 5 min");
+        assert_eq!(songs_duration(0, 0), "0 songs, 0 min 0 sec");
+    }
+
+    #[test]
+    fn copyright_line_adds_symbol_once_and_skips_unknown() {
+        assert_eq!(copyright_line("C", "2016 XL Recordings").as_deref(), Some("© 2016 XL Recordings"));
+        assert_eq!(copyright_line("P", "℗ 2016 XL").as_deref(), Some("℗ 2016 XL"));
+        assert_eq!(copyright_line("C", "(C) 1997 Parlophone").as_deref(), Some("© 1997 Parlophone"));
+        assert_eq!(copyright_line("X", "2016 A"), None);
+        assert_eq!(copyright_line("C", "  "), None);
     }
 }

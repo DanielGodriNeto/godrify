@@ -150,7 +150,7 @@ export component ArtistView inherits Panel {
                 padding-right: 24px;
                 spacing: 8px;
                 alignment: start;
-                for name[i] in [@tr("Popular releases"), @tr("Albums"), @tr("Singles and EPs"), @tr("Compilations")] : Chip {
+                for name[i] in [@tr("Popular releases"), @tr("Albums"), @tr("Singles and EPs"), @tr("Compilations"), @tr("Appears on")] : Chip {
                     label: name;
                     selected: root.filter == i;
                     clicked => { root.filter-selected(i); }

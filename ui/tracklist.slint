@@ -210,6 +210,10 @@ export component TrackList inherits Panel {
     in property <bool> sort-date: true;
     in-out property <string> filter-text;
     in-out property <bool> filter-open;
+    // Rodape do album: data longa e copyrights (um por linha). Vazio = sem rodape.
+    in property <string> footer-date;
+    in property <string> footer-copy;
+    in property <float> scroll;
     callback sort-clicked(int);
     callback filter-changed();
     callback play-track(string);
@@ -228,8 +232,11 @@ export component TrackList inherits Panel {
     property <int> first: Math.max(0, Math.floor((-flick.content-y - root.header-h) / 56px));
     property <int> slots: Math.ceil(flick.height / 56px) + 2;
 
+    property <length> footer-h: root.footer-date == "" ? 0px : 40px + 20px * (root.footer-copy == "" ? 0 : 1 + root.footer-copy.character-count / 100) + 16px;
+
     flick := Flickable {
-        content-height: root.header-h + root.tracks.length * 56px + 16px;
+        content-y: -root.scroll * 1px;
+        content-height: root.header-h + root.tracks.length * 56px + 16px + root.footer-h;
         // Cabecalho: cor cheia. Faixa de 232px comeca na barra de acoes: cor escurecida (preto 60%) que some no fundo do painel.
         Rectangle {
             y: 0px;
@@ -400,6 +407,16 @@ export component TrackList inherits Panel {
                     }
                 }
             }
+        }
+        if root.footer-date != "" : VerticalLayout {
+            x: 24px;
+            y: root.header-h + root.tracks.length * 56px + 32px;
+            width: root.width - 48px;
+            height: root.footer-h - 32px;
+            alignment: start;
+            spacing: 4px;
+            Text { text: root.footer-date; color: Theme.subdued; font-size: 14px; }
+            Text { text: root.footer-copy; color: Theme.subdued; font-size: 11px; wrap: word-wrap; }
         }
         for slot in root.slots : TrackRow {
             property <int> i: root.first + slot;

@@ -62,6 +62,9 @@ export component App inherits Window {
     in-out property <string> npv-artist-cover-url;
     in-out property <string> view: "home";
     in-out property <string> list-meta;
+    in-out property <string> list-footer-date;
+    in-out property <string> list-footer-copy;
+    in-out property <float> list-scroll;
     in-out property <bool> list-album;
     in-out property <string> list-date-label;
     in-out property <int> list-sort-key;
@@ -260,6 +263,9 @@ export component App inherits Window {
                     cover: root.list-cover;
                     header-color: root.list-color;
                     meta: root.list-meta;
+                    footer-date: root.list-footer-date;
+                    footer-copy: root.list-footer-copy;
+                    scroll: root.list-scroll;
                     album-mode: root.list-album;
                     date-label: root.list-date-label;
                     sort-key: root.list-sort-key;

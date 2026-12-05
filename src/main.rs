@@ -122,6 +122,8 @@ thread_local! {
     static DISCO: Indexed<CardItem> = Indexed::default();
     /// Todos os lancamentos do artista aberto; DISCO e o recorte do chip escolhido.
     static DISCO_ALL: RefCell<Vec<spotify::AlbumRow>> = const { RefCell::new(Vec::new()) };
+    /// "Appears on" do artista aberto ja pedido (cache da pagina: trocar de chip nao busca de novo).
+    static APPEARS_REQUESTED: Cell<bool> = const { Cell::new(false) };
     static FOUND_ARTISTS: Indexed<CardItem> = Indexed::default();
     static FOUND_ALBUMS: Indexed<CardItem> = Indexed::default();
     static FOUND_PLAYLISTS: Indexed<CardItem> = Indexed::default();
@@ -212,9 +214,11 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_recents(&app, &covers);
 
     let (w, c) = (weak.clone(), covers.clone());
+    let t = tx.clone();
     app.on_disco_filter_selected(move |i| {
         let Some(app) = w.upgrade() else { return };
         app.set_disco_filter(i);
+        request_appears_on(&t, i);
         show_disco(&app, &c);
     });
 
@@ -294,8 +298,9 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
     open_test_library(app);
     open_test_listsort(app);
     if let Ok(i) = std::env::var("GODRIFY_DISCO") {
-        app.set_disco_filter(i.parse().unwrap_or(0));
+        app.invoke_disco_filter_selected(i.parse().unwrap_or(0));
     }
+    app.set_list_scroll(std::env::var("GODRIFY_LISTSCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
     app.set_artist_scroll(std::env::var("GODRIFY_SCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
     match std::env::var("GODRIFY_RIGHTPANEL").as_deref() {
         Ok("seed") => seed_npv(app),
@@ -383,7 +388,7 @@ fn seed_npv(app: &App) {
     app.set_npv_open(true);
 }
 
-/// GODRIFY_VIEW=liked | recent | top:tracks | top:artists | album:<id> | playlist:<id> | artist:<id> | search:<texto> | showall:artist:<id>:<popular|albums|singles|compilations>: abre a vista pelo mesmo caminho da UI.
+/// GODRIFY_VIEW=liked | recent | top:tracks | top:artists | album:<id> | playlist:<id> | artist:<id> | search:<texto> | showall:artist:<id>:<popular|albums|singles|compilations|appears_on>: abre a vista pelo mesmo caminho da UI.
 fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let Ok(view) = std::env::var("GODRIFY_VIEW") else { return };
     let page = match view.split_once(':') {
@@ -407,7 +412,7 @@ fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
 fn open_test_showall(app: &App, spec: &str) {
     let parts: Vec<&str> = spec.split(':').collect();
     let ["artist", id, chip] = parts[..] else { return eprintln!("GODRIFY_VIEW showall ignorado: {spec}") };
-    let Some(i) = ["popular", "albums", "singles", "compilations"].iter().position(|c| *c == chip) else { return eprintln!("chip desconhecido: {chip}") };
+    let Some(i) = ["popular", "albums", "singles", "compilations", "appears_on"].iter().position(|c| *c == chip) else { return eprintln!("chip desconhecido: {chip}") };
     app.invoke_navigate("artist".into(), id.into());
     app.invoke_disco_filter_selected(i as i32);
     app.invoke_navigate("grid".into(), "Discography".into());
@@ -780,6 +785,8 @@ fn begin_list(app: &App, kind: &str, title: &str) -> u64 {
     app.set_list_cover_url("".into());
     app.set_list_color(NEUTRAL);
     app.set_list_date_label("".into());
+    app.set_list_footer_date("".into());
+    app.set_list_footer_copy("".into());
     app.set_chips(ModelRc::default());
     epoch
 }
@@ -813,6 +820,7 @@ fn open_artist(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     POPULAR.with(|m| m.reset(Vec::new()));
     DISCO.with(|m| m.reset(Vec::new()));
     DISCO_ALL.with(|d| d.borrow_mut().clear());
+    APPEARS_REQUESTED.set(false);
     app.set_disco_filter(0);
     app.set_artist_name("".into());
     app.set_artist_followers("".into());
@@ -857,6 +865,7 @@ enum Cmd {
     PlayContext(String, Option<String>),
     LoadAlbum(String, u64),
     LoadArtist(String, u64),
+    LoadAppearsOn(String, u64),
     LoadFeed(Feed, u64),
     Play(String),
     Toggle,
@@ -954,7 +963,7 @@ fn handle_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, co
             load_npv_artist(sp, ui, covers, &mut st.artists, &artist_id);
             Ok(())
         }
-        Cmd::Load(..) | Cmd::LoadAlbum(..) | Cmd::LoadArtist(..) | Cmd::LoadFeed(..) => {
+        Cmd::Load(..) | Cmd::LoadAlbum(..) | Cmd::LoadArtist(..) | Cmd::LoadAppearsOn(..) | Cmd::LoadFeed(..) => {
             spawn_load(sp, ui, covers, cmd);
             Ok(())
         }
@@ -970,6 +979,7 @@ fn spawn_load(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, co
         Cmd::Load(id, epoch) => load_tracks(&sp, &ui, &covers, &id, epoch),
         Cmd::LoadAlbum(id, epoch) => load_album(&sp, &ui, &covers, &id, epoch),
         Cmd::LoadArtist(id, epoch) => load_artist(&sp, &ui, &covers, &id, epoch),
+        Cmd::LoadAppearsOn(id, epoch) => load_appears_on(&sp, &ui, &covers, &id, epoch),
         Cmd::LoadFeed(feed, epoch) => load_feed(&sp, &ui, &covers, feed, epoch),
         _ => {}
     });
@@ -1381,12 +1391,14 @@ fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
             return;
         }
         let songs = album.rows.len();
+        let total_ms: u64 = album.rows.iter().map(|r| r.duration_ms).sum();
         add_tracks(&app, to_items(album.rows, false));
-        let plural = if songs == 1 { "song" } else { "songs" };
         app.set_status("".into());
         app.set_list_count(songs as i32);
         app.set_list_title(album.name.into());
-        app.set_list_meta(format!("{} \u{2022} {} \u{2022} {songs} {plural}", album.artist, album.year).into());
+        app.set_list_meta(format!("{} \u{2022} {} \u{2022} {}", album.artist, album.year, spotify::songs_duration(songs, total_ms)).into());
+        app.set_list_footer_date(album.date_long.into());
+        app.set_list_footer_copy(album.copyrights.join("\n").into());
         app.set_list_cover_url(album.cover_url.as_str().into());
         covers.request(&album.cover_url);
     });
@@ -1438,10 +1450,39 @@ fn load_artist(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers
         app.set_artist_cover_url(data.cover_url.as_str().into());
         let urls: Vec<String> = top.iter().map(|r| r.cover_url.clone()).collect();
         POPULAR.with(|m| m.reset(to_items(top, false)));
-        DISCO_ALL.with(|d| *d.borrow_mut() = albums);
+        // "Appears on" pode ter chegado antes (chip escolhido durante a carga): fica.
+        DISCO_ALL.with(|d| {
+            let mut all = d.borrow_mut();
+            all.retain(|r| r.group == "appears_on");
+            all.extend(albums);
+        });
         show_disco(&app, &covers);
         covers.request(&data.cover_url);
         urls.iter().for_each(|u| covers.request(u));
+    });
+}
+
+/// Chip "Appears on" (indice 4): busca uma vez por pagina de artista; o id vem do CONTEXT.
+fn request_appears_on(tx: &std::sync::mpsc::Sender<Cmd>, chip: i32) {
+    if chip != 4 || APPEARS_REQUESTED.replace(true) {
+        return;
+    }
+    let ctx = CONTEXT.with(|c| c.borrow().clone());
+    let Some(id) = ctx.strip_prefix("spotify:artist:") else { return APPEARS_REQUESTED.set(false) };
+    let _ = tx.send(Cmd::LoadAppearsOn(id.to_owned(), LOAD_GEN.load(Ordering::Relaxed)));
+}
+
+fn load_appears_on(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, id: &str, epoch: u64) {
+    let rows = spotify::artist_appears_on(sp, id);
+    let covers = covers.clone();
+    let _ = ui.upgrade_in_event_loop(move |app| {
+        if LOAD_GEN.load(Ordering::Relaxed) != epoch {
+            return;
+        }
+        // Vazio = falha ou nada a mostrar: libera um novo pedido na proxima escolha do chip.
+        APPEARS_REQUESTED.set(!rows.is_empty());
+        DISCO_ALL.with(|d| d.borrow_mut().extend(rows));
+        show_disco(&app, &covers);
     });
 }
 
