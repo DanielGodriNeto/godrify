@@ -23,6 +23,7 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
 
 ## Feito
+- [x] Artista: barra de ações 56+12/24 (tokens do tema), banner responsivo com GridMath.header-height; hook GODRIFY_VIEW=artist:seed com DRYRUN (3b5d2c5, 2026-12-05). SPEC esgotada para itens possíveis offline sem escopos novos
 - [x] Home: padding do card 12->16, espaço vertical entre prateleiras 32->24 (horizontal e gap 8 já certos); volume: tooltip NN% acima do knob com fade .1s/.4s; hook GODRIFY_HOMESEED com DRYRUN (235942f, 2026-12-05). Falta: tooltip só aparece com hover real; card grande (20) não existe
 - [x] Cabeçalho de entidade responsivo (altura 186-336, capa 128-232, margem 16-24, linear entre 600 e 1024 px, piso capa+margem+48; src/header.rs) e grade da biblioteca 4/2/1 colunas com padding 16/24; hook GODRIFY_VIEW=album:seed com DRYRUN (0608d02, 2026-12-05). Falta: cabeçalho estreito não fotografado; grade só chega a 2 colunas porque a sidebar não alarga
 - [x] Fix: episódio tocando com uri, show e capa (src/podcast.rs playing_episode_row), coração inerte em episódio; erro de load_album/load_show só aparece se a vista ainda é a atual (783bae1, 2026-12-05). Falta: ver com episódio tocando de verdade
