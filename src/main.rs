@@ -469,10 +469,14 @@ fn set_liked_everywhere(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, uri: &str,
     let _ = tx.send(Cmd::Like(uri.to_owned(), like));
 }
 
+/// URL publica de uma faixa a partir do URI `spotify:track:<id>`.
+fn share_url(uri: &str) -> String {
+    format!("https://open.spotify.com/track/{}", uri.rsplit(':').next().unwrap_or_default())
+}
+
 /// Link publico da faixa na area de transferencia.
 fn copy_link(app: &App, uri: &str) {
-    let id = uri.rsplit(':').next().unwrap_or_default();
-    let result = arboard::Clipboard::new().and_then(|mut c| c.set_text(format!("https://open.spotify.com/track/{id}")));
+    let result = arboard::Clipboard::new().and_then(|mut c| c.set_text(share_url(uri)));
     if let Err(e) = result { app.set_status(format!("Couldn't copy the link: {e}").into()); }
 }
 
@@ -1183,5 +1187,15 @@ mod tests {
         assert!(!should_retry(&no_dev, false));
         assert!(!should_retry(&Err("boom".into()), true));
         assert!(!should_retry(&Ok(()), true));
+    }
+
+    #[test]
+    fn track_menu_maps_to_actions() {
+        let t = TrackItem { artist_id: "A1".into(), album_id: "B1".into(), ..Default::default() };
+        let acts: Vec<String> = track_entries(&t, false).iter().map(|e| e.action.to_string()).collect();
+        assert_eq!(acts, ["queue", "artist", "album", "like", "copy"]);
+        let bare = track_entries(&TrackItem::default(), true);
+        assert_eq!(bare.iter().map(|e| e.action.to_string()).collect::<Vec<_>>(), ["queue", "unlike", "copy"]);
+        assert_eq!(share_url("spotify:track:abc123"), "https://open.spotify.com/track/abc123");
     }
 }
