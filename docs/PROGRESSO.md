@@ -19,17 +19,15 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 
 ## Fila (prioridade de cima para baixo)
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
-- [ ] Velocidade: tirar `sleep(700ms)` do Transfer (`src/main.rs:575`) e `sleep(300ms)` pós-comando (`:587`) do worker; poll não pode parar
-- [ ] Bug: `seek`/`set_volume` usam device `None` (`src/spotify.rs:370,374`); usar `device_id` como toggle/skip
-- [ ] Bug: `list_count` vaza da lista anterior em álbum (`src/main.rs:414,445,720`)
-- [ ] Paridade lote B (motion/sombra, SPEC #4,7,8) + header escurece até embaixo (sem degrau duro com a faixa de 232px): easing cubic-bezier(.3,0,0,1) nos animate; sombra do menu (y16 b24 + y6 b8); sombra da capa blur 60
-- [ ] Paridade lote C (SPEC #3): cards da Home com fundo #181818 e botão play verde que sobe 8px em .2s no hover
-- [ ] Velocidade 2: cachear device_id (hoje 1 HTTP extra por seek/volume) e limitar o adiamento do poll (seek sem debounce pode adiar o now_playing durante um arrasto)
-- [ ] Paridade lote D: 7 lacunas menores da SPEC §6 (fontes 13/15 fora da escala, raio 6 dos cards, durações 100/200, scrollbar)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
 - [ ] Limpeza: unificar `Chip` (home/sidebar) e `PlayButton` (playerbar/tracklist); extrair `match cmd` do `worker` (`src/main.rs:500`); device type sem `format!("{:?}")`
 
 ## Feito
+- [x] Velocidade 2: device em cache (+retry 1x se morto), poll com teto, seek com debounce (0226049, 2026-12-05)
+- [x] Paridade lote D: fontes na escala, raio da biblioteca; scrollbar pulada (ListView do Slint não estiliza) (39e0bc2, 2026-12-05)
+- [x] Paridade lote C: cards da Home com hover + play, play na discografia do artista (859d998, 2026-12-05)
+- [x] Velocidade: poll com deadline sem sleeps; seek/volume no device ativo; list_count por vista (807c296, 2026-12-05)
+- [x] Paridade lote B: easing, sombras, header contínuo (db05809, 2026-12-05)
 - [x] Hook GODRIFY_VIEW + faixa de 232px abaixo do header (bb04af2, 2026-12-05)
 - [x] Paridade lote A: estados da linha, margem Home, faixa do header, trilho, action bar, chips (5998cba, 2026-12-05)
 - [x] Repo privado godrify-ref (SPEC + shots, raw/ fora do git) (2026-12-05)
@@ -39,4 +37,5 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - [x] Mapa do projeto: docs/MAPA.md + codegraph (2026-12-05)
 
 ## Bloqueios
-- (vazio)
+- Teste de tocar de verdade e checagem visual [H]: mexem no Spotify oficial do usuário (corta a música). Esperando ok.
+- verify.ps1 (Antigravity) quebrado: linha 13 (aviso do git vira erro) e linha 39 (aspas do diff no PS 5.1). Esperando ok para corrigir; revisor Claude cobre.
