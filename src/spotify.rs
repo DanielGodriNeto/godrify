@@ -29,6 +29,8 @@ pub struct TrackRow {
     pub cover_url: String,
     /// Texto da coluna de data ("played at" relativo nas Recentes); vazio nas outras listas.
     pub date: String,
+    /// Quando foi adicionada (ISO, so Liked/playlists); chave da ordenacao "Date added".
+    pub added: String,
 }
 
 pub struct PlaylistRow {
@@ -288,6 +290,7 @@ fn row_from_track(t: FullTrack) -> Option<TrackRow> {
         duration_ms: t.duration.num_milliseconds().max(0) as u64,
         cover_url: cover_of(&t.album.images),
         date: String::new(),
+        added: String::new(),
     })
 }
 
@@ -304,6 +307,7 @@ fn row_from_json(v: &serde_json::Value) -> Option<TrackRow> {
         duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
         cover_url: pick_cover(images),
         date: String::new(),
+        added: String::new(),
     })
 }
 
@@ -318,7 +322,11 @@ fn row_from_item(item: PlayableItem) -> Option<TrackRow> {
 /// Uma pagina (50) de musicas curtidas + total.
 pub fn liked_page(sp: &AuthCodePkceSpotify, offset: u32) -> Result<(Vec<TrackRow>, u32), String> {
     let page = sp.current_user_saved_tracks_manual(None, Some(50), Some(offset)).map_err(|e| e.to_string())?;
-    let rows = page.items.into_iter().filter_map(|s| row_from_track(s.track)).collect();
+    let rows = page
+        .items
+        .into_iter()
+        .filter_map(|s| row_from_track(s.track).map(|r| TrackRow { added: s.added_at.to_rfc3339(), ..r }))
+        .collect();
     Ok((rows, page.total))
 }
 
@@ -328,7 +336,14 @@ pub fn playlist_page(sp: &AuthCodePkceSpotify, id: &str, offset: u32) -> Result<
     let pid = PlaylistId::from_id(id).map_err(|e| e.to_string())?;
     match sp.playlist_items_manual(pid.clone(), None, None, Some(50), Some(offset)) {
         Ok(page) => {
-            let rows = page.items.into_iter().filter_map(|p| p.item).filter_map(row_from_item).collect();
+            let rows = page
+                .items
+                .into_iter()
+                .filter_map(|p| {
+                    let added = p.added_at.map(|d| d.to_rfc3339()).unwrap_or_default();
+                    row_from_item(p.item?).map(|r| TrackRow { added, ..r })
+                })
+                .collect();
             Ok((rows, page.total))
         }
         Err(e) if e.to_string().contains("403") => playlist_fallback(sp, pid),
@@ -674,6 +689,7 @@ pub fn album(sp: &AuthCodePkceSpotify, id: &str) -> Result<AlbumData, String> {
                 duration_ms: t["duration_ms"].as_u64().unwrap_or(0),
                 cover_url: String::new(),
                 date: String::new(),
+                added: String::new(),
             })
         })
         .collect();

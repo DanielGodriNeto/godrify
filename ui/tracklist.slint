@@ -3,7 +3,7 @@ import { Panel } from "panel.slint";
 import { Icon, Shapes, CoverPlaceholder } from "icons.slint";
 import { Chip, PlayButton } from "shared.slint";
 
-export struct TrackItem { title: string, artist: string, uri: string, album: string, duration: string, liked: bool, cover: image, cover-url: string, album-id: string, artist-id: string, date: string }
+export struct TrackItem { title: string, artist: string, uri: string, album: string, duration: string, liked: bool, cover: image, cover-url: string, album-id: string, artist-id: string, date: string, duration-ms: int, added: string }
 
 export component TrackRow inherits Rectangle {
     in property <int> index;
@@ -126,10 +126,31 @@ export component TrackRow inherits Rectangle {
     }
 }
 
+component SortLabel inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> desc;
+    in property <bool> enabled: true;
+    callback clicked;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 4px;
+        Text { text: root.label; color: root.active || (root.enabled && area.has-hover) ? Theme.text : Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        if root.active : Icon { d: root.desc ? Shapes.caret-down : Shapes.caret-up; size: 16px; y: (root.height - 16px) / 2; fill: transparent; stroke: Theme.text; stroke-width: 1.5px; }
+    }
+    area := TouchArea { enabled: root.enabled; width: min(root.width, label-width.preferred-width + 24px); clicked => { root.clicked(); } }
+    label-width := Text { visible: false; text: root.label; font-size: 14px; }
+}
+
 component HeaderRow inherits Rectangle {
     in property <string> date-label: @tr("Date added");
     in property <bool> show-album: true;
     in property <bool> show-date: true;
+    // 1 Title, 2 Album, 3 Date added, 4 Duration; 0 = ordem original.
+    in property <int> sort-key;
+    in property <bool> sort-desc;
+    in property <bool> sort-date: true;
+    callback sort-clicked(int);
     height: 36px;
     HorizontalLayout {
         x: 0px;
@@ -141,23 +162,25 @@ component HeaderRow inherits Rectangle {
             horizontal-stretch: 4;
             preferred-width: 0px;
             min-width: 0px;
-            Text { width: parent.width; height: parent.height; text: @tr("Title"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
+            SortLabel { width: parent.width; height: parent.height; label: @tr("Title"); active: root.sort-key == 1; desc: root.sort-desc; clicked => { root.sort-clicked(1); } }
         }
         if root.show-album : Rectangle {
             horizontal-stretch: 3;
             preferred-width: 0px;
             min-width: 0px;
-            Text { width: parent.width; height: parent.height; text: @tr("Album"); color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
+            SortLabel { width: parent.width; height: parent.height; label: @tr("Album"); active: root.sort-key == 2; desc: root.sort-desc; clicked => { root.sort-clicked(2); } }
         }
         if root.show-date : Rectangle {
             horizontal-stretch: 2;
             preferred-width: 0px;
             min-width: 0px;
-            Text { width: parent.width; height: parent.height; text: root.date-label; color: Theme.subdued; font-size: 14px; vertical-alignment: center; overflow: elide; }
+            SortLabel { width: parent.width; height: parent.height; label: root.date-label; enabled: root.sort-date; active: root.sort-key == 3; desc: root.sort-desc; clicked => { root.sort-clicked(3); } }
         }
         Rectangle {
             width: 152px;
-            Icon { d: Shapes.clock; size: 16px; x: parent.width - 56px; y: (parent.height - 16px) / 2; fill: transparent; stroke: Theme.subdued; stroke-width: 1.5px; }
+            Icon { d: Shapes.clock; size: 16px; x: parent.width - 56px; y: (parent.height - 16px) / 2; fill: transparent; stroke: root.sort-key == 4 || dur-area.has-hover ? Theme.text : Theme.subdued; stroke-width: 1.5px; }
+            if root.sort-key == 4 : Icon { d: root.sort-desc ? Shapes.caret-down : Shapes.caret-up; size: 16px; x: parent.width - 38px; y: (parent.height - 16px) / 2; fill: transparent; stroke: Theme.text; stroke-width: 1.5px; }
+            dur-area := TouchArea { x: parent.width - 64px; width: 48px; clicked => { root.sort-clicked(4); } }
         }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.hover; }
@@ -181,6 +204,14 @@ export component TrackList inherits Panel {
     in property <[string]> chips;
     in property <int> chip-selected;
     callback chip-clicked(int);
+    // Ordenar/filtrar a lista aberta (so no cliente). sort-key: 0 original, 1 Title, 2 Album, 3 Date added, 4 Duration.
+    in property <int> sort-key;
+    in property <bool> sort-desc;
+    in property <bool> sort-date: true;
+    in-out property <string> filter-text;
+    in-out property <bool> filter-open;
+    callback sort-clicked(int);
+    callback filter-changed();
     callback play-track(string);
     callback play-all();
     callback open-album(string);
@@ -286,6 +317,60 @@ export component TrackList inherits Panel {
                         clicked => { root.chip-clicked(i); }
                     }
                 }
+                filter-box := Rectangle {
+                    property <bool> shown: root.filter-open || root.filter-text != "";
+                    width: self.shown ? 240px : 32px;
+                    height: 32px;
+                    x: parent.width - self.width - 24px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.radius-full;
+                    background: self.shown ? #ffffff1a : transparent;
+                    Icon {
+                        d: Shapes.search;
+                        size: 16px;
+                        x: 8px;
+                        y: 8px;
+                        fill: transparent;
+                        stroke: filter-icon.has-hover || parent.shown ? Theme.text : Theme.subdued;
+                        stroke-width: 1.5px;
+                    }
+                    filter-icon := TouchArea {
+                        width: 32px;
+                        clicked => {
+                            if (parent.shown) {
+                                root.filter-text = "";
+                                root.filter-open = false;
+                                root.selected-index = -1;
+                                root.filter-changed();
+                            } else {
+                                root.filter-open = true;
+                                filter-input.focus();
+                            }
+                        }
+                    }
+                    filter-input := TextInput {
+                        visible: parent.shown;
+                        x: 36px;
+                        width: parent.width - 44px;
+                        height: parent.height;
+                        text <=> root.filter-text;
+                        color: Theme.text;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        single-line: true;
+                        edited => { root.selected-index = -1; root.filter-changed(); }
+                    }
+                    if filter-box.shown && root.filter-text == "" : Text {
+                        x: 36px;
+                        width: parent.width - 44px;
+                        height: parent.height;
+                        text: @tr("Search in list");
+                        color: Theme.subdued;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
             }
             Rectangle {
                 height: 36px + (root.status != "" ? 40px : 0px);
@@ -293,6 +378,10 @@ export component TrackList inherits Panel {
                     padding-left: 8px;
                     padding-right: 8px;
                     HeaderRow {
+                        sort-key: root.sort-key;
+                        sort-desc: root.sort-desc;
+                        sort-date: root.sort-date;
+                        sort-clicked(k) => { root.selected-index = -1; root.sort-clicked(k); }
                         date-label: root.date-label;
                         show-album: !root.album-mode && root.width >= 600px;
                         show-date: root.show-date-col;

@@ -2,6 +2,7 @@ mod covers;
 mod feed;
 mod grid;
 mod library;
+mod listsort;
 mod titlebar;
 mod spotify;
 
@@ -137,6 +138,10 @@ thread_local! {
     static DEVICES: Rc<VecModel<DeviceItem>> = Rc::default();
     /// (posicao em ms no ultimo poll, instante do poll se estiver tocando) para interpolar a barra.
     static POS_CLOCK: Cell<(i32, Option<Instant>)> = const { Cell::new((0, None)) };
+    /// Faixas da lista aberta na ordem da API; TRACKS (o que a UI mostra) e a visao ordenada/filtrada disto.
+    static ALL_TRACKS: RefCell<Vec<TrackItem>> = const { RefCell::new(Vec::new()) };
+    /// Ha ordenacao ou filtro ativo: a ordem mostrada nao e a do contexto, entao tocar manda os URIs mostrados.
+    static VIEW_MODIFIED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// (view, id): "library" usa o id da playlist, "album"/"artist" o id do Spotify, as demais id vazio.
@@ -235,6 +240,7 @@ fn main() -> Result<(), slint::PlatformError> {
     math.on_col(grid::col);
     wire_controls(&app, &tx);
     wire_lists(&app, &tx);
+    wire_list_view(&app);
     wire_nav(&app, &tx);
     wire_chips(&app, &tx);
     wire_menus(&app, &tx);
@@ -276,6 +282,7 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
     app.window().set_size(slint::LogicalSize::new(w, h));
     open_test_view(app, tx);
     open_test_library(app);
+    open_test_listsort(app);
     if let Ok(i) = std::env::var("GODRIFY_DISCO") {
         app.set_disco_filter(i.parse().unwrap_or(0));
     }
@@ -448,19 +455,76 @@ fn wire_controls(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     });
 }
 
+/// Acrescenta faixas carregadas: sem ordem/filtro vai direto ao fim; senao refaz a visao.
+fn add_tracks(app: &App, items: Vec<TrackItem>) {
+    if VIEW_MODIFIED.get() || app.get_list_filter() != "" || app.get_list_sort_key() != 0 {
+        ALL_TRACKS.with(|a| a.borrow_mut().extend(items));
+        return refresh_tracks(app);
+    }
+    ALL_TRACKS.with(|a| a.borrow_mut().extend(items.iter().cloned()));
+    TRACKS.with(|m| m.extend(items));
+}
+
+/// Refaz TRACKS (o mostrado) a partir de ALL_TRACKS com a ordem e o filtro atuais.
+fn refresh_tracks(app: &App) {
+    let order = listsort::order_from_slint(app.get_list_sort_key(), app.get_list_sort_desc());
+    let query = app.get_list_filter().to_string();
+    VIEW_MODIFIED.set(order.is_some() || !query.trim().is_empty());
+    let items = ALL_TRACKS.with(|a| {
+        let all = a.borrow();
+        let entries: Vec<listsort::Entry> = all
+            .iter()
+            .map(|t| listsort::Entry { title: &t.title, artist: &t.artist, album: &t.album, added: &t.added, duration_ms: t.duration_ms.max(0) as u64 })
+            .collect();
+        listsort::visible(&entries, order, &query).into_iter().map(|i| all[i].clone()).collect()
+    });
+    TRACKS.with(|m| m.reset(items));
+}
+
+fn wire_list_view(app: &App) {
+    let w = app.as_weak();
+    app.on_list_sort_clicked(move |k| {
+        let Some(app) = w.upgrade() else { return };
+        let Some(key) = listsort::Key::from_i32(k) else { return };
+        let current = listsort::order_from_slint(app.get_list_sort_key(), app.get_list_sort_desc());
+        let (key, desc) = listsort::order_to_slint(listsort::toggle(current, key));
+        app.set_list_sort_key(key);
+        app.set_list_sort_desc(desc);
+        refresh_tracks(&app);
+    });
+    let w = app.as_weak();
+    app.on_list_filter_changed(move || {
+        if let Some(app) = w.upgrade() { refresh_tracks(&app); }
+    });
+}
+
+/// GODRIFY_LISTSORT=title|album|date|duration[:desc], GODRIFY_LISTFILTER=<texto>: mesmo caminho da UI.
+fn open_test_listsort(app: &App) {
+    if let Ok(spec) = std::env::var("GODRIFY_LISTSORT") {
+        let (name, dir) = spec.split_once(':').unwrap_or((spec.as_str(), "asc"));
+        let key = ["title", "album", "date", "duration"].iter().position(|k| *k == name).map_or(0, |i| i as i32 + 1);
+        app.set_list_sort_key(key);
+        app.set_list_sort_desc(key != 0 && dir == "desc");
+    }
+    if let Ok(q) = std::env::var("GODRIFY_LISTFILTER") {
+        app.set_list_filter(q.into());
+    }
+    refresh_tracks(app);
+}
+
 /// Play na lista aberta (com contexto), play-all e play do artista.
 fn wire_lists(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let t = tx.clone();
     app.on_play_from_list(move |uri| {
         let ctx = CONTEXT.with(|c| c.borrow().clone());
-        let cmd = if is_window_ctx(&ctx) { liked_window(Some(uri.as_str())) } else { Some(Cmd::PlayContext(ctx, Some(uri.to_string()))) };
+        let cmd = if is_window_ctx(&ctx) || VIEW_MODIFIED.get() { liked_window(Some(uri.as_str())) } else { Some(Cmd::PlayContext(ctx, Some(uri.to_string()))) };
         if let Some(cmd) = cmd { let _ = t.send(cmd); }
     });
 
     let t = tx.clone();
     app.on_play_all(move || {
         let ctx = CONTEXT.with(|c| c.borrow().clone());
-        let cmd = if is_window_ctx(&ctx) { liked_window(None) } else { Some(Cmd::PlayContext(ctx, None)) };
+        let cmd = if is_window_ctx(&ctx) || VIEW_MODIFIED.get() { liked_window(None) } else { Some(Cmd::PlayContext(ctx, None)) };
         if let Some(cmd) = cmd { let _ = t.send(cmd); }
     });
 
@@ -548,6 +612,7 @@ fn set_liked_everywhere(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, uri: &str,
             }
         }
     });
+    ALL_TRACKS.with(|a| a.borrow_mut().iter_mut().filter(|t| t.uri == uri).for_each(|t| t.liked = like));
     if app.get_playing_uri() == uri { app.set_now_liked(like); }
     let _ = tx.send(Cmd::Like(uri.to_owned(), like));
 }
@@ -659,7 +724,13 @@ fn wire_chips(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
 /// Zera a lista de faixas e invalida cargas antigas; devolve a nova geracao.
 fn begin_list(app: &App, kind: &str, title: &str) -> u64 {
     let epoch = LOAD_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    ALL_TRACKS.with(|a| a.borrow_mut().clear());
     TRACKS.with(|m| m.reset(Vec::new()));
+    VIEW_MODIFIED.set(false);
+    app.set_list_sort_key(0);
+    app.set_list_sort_desc(false);
+    app.set_list_filter("".into());
+    app.set_list_filter_open(false);
     app.set_status("Loading...".into());
     app.set_list_kind(kind.into());
     app.set_list_title(title.into());
@@ -677,6 +748,7 @@ fn begin_list(app: &App, kind: &str, title: &str) -> u64 {
 fn open_library(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     let epoch = begin_list(app, "Playlist", "");
     app.set_selected_id(id.into());
+    app.set_list_date_label("Date added".into());
     CONTEXT.with(|c| *c.borrow_mut() = if id == "liked" { id.to_owned() } else { format!("spotify:playlist:{id}") });
     if id == "liked" {
         app.set_list_title("Liked Songs".into());
@@ -1165,6 +1237,7 @@ fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
     FOUND_ALBUMS.with(|m| m.apply(url, &img));
     FOUND_PLAYLISTS.with(|m| m.apply(url, &img));
     TRACKS.with(|m| m.apply(url, &img));
+    ALL_TRACKS.with(|a| a.borrow_mut().iter_mut().filter(|t| t.cover_url == url).for_each(|t| t.cover = img.clone()));
     QUEUE.with(|m| m.apply(url, &img));
     PLAYLISTS.with(|m| m.apply(url, &img));
     LIBRARY.with(|l| l.borrow_mut().iter_mut().filter(|p| p.cover_url == url).for_each(|p| p.cover = img.clone()));
@@ -1194,7 +1267,7 @@ fn load_tracks(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers
             if LOAD_GEN.load(Ordering::Relaxed) != epoch {
                 return;
             }
-            TRACKS.with(|m| m.extend(to_items(rows, liked)));
+            add_tracks(&app, to_items(rows, liked));
             if first {
                 app.set_status("".into());
                 app.set_list_count(total as i32);
@@ -1241,7 +1314,7 @@ fn load_feed(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: 
                         app.set_status("".into());
                         app.set_list_count(rows.len() as i32);
                         rows.iter().for_each(|r| covers.request(&r.cover_url));
-                        TRACKS.with(|m| m.extend(to_items(rows, false)));
+                        add_tracks(&app, to_items(rows, false));
                     });
                 }
             }
@@ -1260,7 +1333,7 @@ fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
             return;
         }
         let songs = album.rows.len();
-        TRACKS.with(|m| m.extend(to_items(album.rows, false)));
+        add_tracks(&app, to_items(album.rows, false));
         let plural = if songs == 1 { "song" } else { "songs" };
         app.set_status("".into());
         app.set_list_count(songs as i32);
@@ -1372,7 +1445,9 @@ fn to_items(rows: Vec<spotify::TrackRow>, liked: bool) -> Vec<TrackItem> {
             duration: mmss(r.duration_ms).into(),
             liked,
             cover_url: r.cover_url.into(),
-            date: r.date.into(),
+            date: if r.date.is_empty() { listsort::added_label(&r.added) } else { r.date }.into(),
+            duration_ms: r.duration_ms.min(i32::MAX as u64) as i32,
+            added: r.added.into(),
             ..Default::default()
         })
         .collect()

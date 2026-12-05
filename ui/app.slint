@@ -63,6 +63,12 @@ export component App inherits Window {
     in-out property <string> list-meta;
     in-out property <bool> list-album;
     in-out property <string> list-date-label;
+    in-out property <int> list-sort-key;
+    in-out property <bool> list-sort-desc;
+    in-out property <string> list-filter;
+    in-out property <bool> list-filter-open;
+    callback list-sort-clicked(int);
+    callback list-filter-changed();
     /// Chips da vista aberta (faixa de tempo das mais ouvidas); vazio = sem chips.
     in-out property <[string]> chips;
     in-out property <int> chip-selected;
@@ -248,6 +254,13 @@ export component App inherits Window {
                     meta: root.list-meta;
                     album-mode: root.list-album;
                     date-label: root.list-date-label;
+                    sort-key: root.list-sort-key;
+                    sort-desc: root.list-sort-desc;
+                    sort-date: root.list-date-label == "Date added";
+                    filter-text <=> root.list-filter;
+                    filter-open <=> root.list-filter-open;
+                    sort-clicked(k) => { root.list-sort-clicked(k); }
+                    filter-changed => { root.list-filter-changed(); }
                     chips: root.chips;
                     chip-selected: root.chip-selected;
                     chip-clicked(i) => { root.chip-clicked(i); }
