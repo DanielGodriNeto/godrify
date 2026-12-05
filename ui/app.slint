@@ -217,6 +217,11 @@ export component App inherits Window {
         return reject;
       }
     VerticalLayout {
+        // Fora do dimensionamento da janela: a altura dela alimenta o cabecalho (viewport-h) sem laco.
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         padding: Theme.gap;
         spacing: Theme.gap;
 
@@ -282,6 +287,7 @@ export component App inherits Window {
                     footer-copy: root.list-footer-copy;
                     scroll: root.list-scroll;
                     album-mode: root.list-album;
+                    viewport-h: root.height;
                     episode-mode: root.list-episodes;
                     date-label: root.list-date-label;
                     sort-key: root.list-sort-key;

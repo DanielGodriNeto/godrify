@@ -1,7 +1,7 @@
 import { Theme, TitleFit } from "theme.slint";
 import { Panel } from "panel.slint";
 import { Icon, Shapes, CoverPlaceholder } from "icons.slint";
-import { Chip, PlayButton } from "shared.slint";
+import { Chip, PlayButton, GridMath } from "shared.slint";
 
 export struct TrackItem { title: string, artist: string, uri: string, album: string, duration: string, liked: bool, cover: image, cover-url: string, album-id: string, artist-id: string, date: string, duration-ms: int, added: string }
 
@@ -199,6 +199,8 @@ export component TrackList inherits Panel {
     in property <color> header-color: #5038a0;
     in property <string> meta;
     in property <bool> album-mode;
+    /// Altura da janela (o 30vh do SPEC); vem de fora para nao formar laco com o layout.
+    in property <length> viewport-h;
     /// Podcast: sem coluna de album nem capa por linha; a data de lancamento fica.
     in property <bool> episode-mode;
     in property <string> date-label;
@@ -230,7 +232,9 @@ export component TrackList inherits Panel {
     property <bool> show-album-col: !root.album-mode && !root.episode-mode && root.width >= 600px;
 
     // Altura do cabecalho (capa, acoes, titulos das colunas, status); as linhas vem logo abaixo.
-    property <length> header-h: 276px + Theme.action-bar-h + 2 * Theme.action-bar-pad-y + 36px + (root.status != "" ? 40px : 0px);
+    property <length> head-h: GridMath.header-height(root.width, root.viewport-h);
+    property <length> cover-size: GridMath.header-cover(root.width);
+    property <length> header-h: root.head-h + Theme.action-bar-h + 2 * Theme.action-bar-pad-y + 36px + (root.status != "" ? 40px : 0px);
     // So as linhas visiveis existem: `slots` instancias reaproveitadas, que seguem a rolagem.
     property <int> first: Math.max(0, Math.floor((-flick.content-y - root.header-h) / 56px));
     property <int> slots: Math.ceil(flick.height / 56px) + 2;
@@ -243,21 +247,21 @@ export component TrackList inherits Panel {
         // Cabecalho: cor cheia. Faixa de 232px comeca na barra de acoes: cor escurecida (preto 60%) que some no fundo do painel.
         Rectangle {
             y: 0px;
-            height: 276px;
+            height: root.head-h;
             background: root.is-liked ? #5038a0 : root.header-color;
         }
         Rectangle {
             y: 0px;
-            height: 276px;
+            height: root.head-h;
             background: @linear-gradient(180deg, #00000000 0%, Theme.header-overlay 100%);
         }
         Rectangle {
-            y: 276px;
+            y: root.head-h;
             height: Theme.header-band-h;
             background: @linear-gradient(180deg, root.is-liked ? #5038a0 : root.header-color 0%, Theme.background-base 100%);
         }
         Rectangle {
-            y: 276px;
+            y: root.head-h;
             height: Theme.header-band-h;
             background: @linear-gradient(180deg, Theme.header-overlay 0%, #00000000 100%);
         }
@@ -265,17 +269,17 @@ export component TrackList inherits Panel {
             width: root.width;
             alignment: start;
             Rectangle {
-                height: 276px;
+                height: root.head-h;
                 HorizontalLayout {
                     x: 0px;
                     padding-left: 24px;
                     padding-right: 24px;
-                    padding-top: 48px;
-                    padding-bottom: 24px;
+                    padding-top: root.head-h - root.cover-size - GridMath.content-pad(root.width);
+                    padding-bottom: GridMath.content-pad(root.width);
                     spacing: 24px;
                     Rectangle {
-                        width: 232px;
-                        height: 232px;
+                        width: root.cover-size;
+                        height: root.cover-size;
                         border-radius: Theme.radius-small;
                         background: root.is-liked ? @linear-gradient(135deg, #450af5 0%, #c4efd9 100%) : Theme.elevated;
                         drop-shadow-blur: 60px;
@@ -293,7 +297,7 @@ export component TrackList inherits Panel {
                         Text {
                             text: root.title;
                             color: Theme.text;
-                            font-size: TitleFit.size(root.title, root.width - 304px);
+                            font-size: TitleFit.size(root.title, root.width - root.cover-size - 72px);
                             font-weight: 800;
                             wrap: word-wrap;
                             height: Math.min(self.preferred-height, self.font-size * 2.7);

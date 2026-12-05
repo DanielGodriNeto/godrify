@@ -157,8 +157,9 @@ export component Sidebar inherits Rectangle {
     property <int> count: root.playlists.length + root.offset;
     property <bool> grid-mode: root.view == 2 && !root.collapsed;
     property <int> row-mode: root.collapsed ? 2 : root.view;
-    property <int> cols: GridMath.library-columns(root.width - 16px);
-    property <length> card-w: (root.width - 16px) / root.cols;
+    property <int> cols: GridMath.library-columns(root.width);
+    property <length> grid-pad: GridMath.library-pad(root.width);
+    property <length> card-w: (root.width - 16px - 2 * root.grid-pad) / root.cols;
 
     Panel {
         VerticalLayout {
@@ -268,7 +269,7 @@ export component Sidebar inherits Rectangle {
                 for i in root.count: LibraryCard {
                     property <bool> is-liked: root.show-liked && i == 0;
                     property <int> idx: i - root.offset;
-                    x: GridMath.col(i, root.cols) * root.card-w;
+                    x: root.grid-pad + GridMath.col(i, root.cols) * root.card-w;
                     y: GridMath.row(i, root.cols) * (root.card-w + 44px);
                     card-w: root.card-w;
                     liked: self.is-liked;

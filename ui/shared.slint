@@ -8,6 +8,11 @@ export global GridMath {
     pure callback row(int, int) -> int;
     pure callback col(int, int) -> int;
     pure callback library-columns(length) -> int;
+    pure callback library-pad(length) -> length;
+    // Cabecalho de entidade (src/header.rs): altura(largura, altura da vista), capa(largura), margem(largura).
+    pure callback header-height(length, length) -> length;
+    pure callback header-cover(length) -> length;
+    pure callback content-pad(length) -> length;
 }
 
 export component Chip inherits Rectangle {

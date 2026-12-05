@@ -1,7 +1,5 @@
 //! Logica pura do painel "Your Library": filtro por tipo, busca por nome e ordenacao.
 
-use crate::grid;
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Filter {
     All,
@@ -60,11 +58,19 @@ impl ViewMode {
     }
 }
 
-/// Largura minima de um card na grade da Library (a sidebar e estreita).
-const GRID_MIN_W: f32 = 100.0;
-
+/// Grade da Library (SPEC: 4/2/1 colunas, padding 16/24). O SPEC nao da os limites de largura;
+/// estes sao nossos: ate 200 uma coluna, ate 360 duas, acima disso quatro.
 pub fn grid_columns(width: f32) -> i32 {
-    grid::columns_min(width, GRID_MIN_W)
+    match width {
+        w if w < 200.0 => 1,
+        w if w < 360.0 => 2,
+        _ => 4,
+    }
+}
+
+/// Padding da grade: 24 com 4 colunas, 16 nas outras.
+pub fn grid_pad(width: f32) -> f32 {
+    if grid_columns(width) == 4 { 24.0 } else { 16.0 }
 }
 
 /// Gancho de teste GODRIFY_LIBCOLLAPSED: so "1" recolhe.
@@ -171,10 +177,19 @@ mod tests {
     }
 
     #[test]
-    fn grid_columns_fit_the_sidebar() {
-        assert_eq!(grid_columns(216.0), 2);
+    fn grid_columns_follow_breakpoints() {
         assert_eq!(grid_columns(50.0), 1);
-        assert_eq!(grid_columns(320.0), 3);
+        assert_eq!(grid_columns(199.9), 1);
+        assert_eq!(grid_columns(200.0), 2);
+        assert_eq!(grid_columns(232.0), 2);
+        assert_eq!(grid_columns(359.9), 2);
+        assert_eq!(grid_columns(360.0), 4);
+        assert_eq!(grid_columns(900.0), 4);
+    }
+
+    #[test]
+    fn grid_pad_is_24_only_with_four_columns() {
+        assert_eq!((grid_pad(150.0), grid_pad(232.0), grid_pad(360.0)), (16.0, 16.0, 24.0));
     }
 
     #[test]

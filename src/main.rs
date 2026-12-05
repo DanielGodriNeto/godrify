@@ -1,6 +1,7 @@
 mod covers;
 mod feed;
 mod grid;
+mod header;
 mod library;
 mod listsort;
 mod podcast;
@@ -254,6 +255,10 @@ fn main() -> Result<(), slint::PlatformError> {
     math.on_row(grid::row);
     math.on_col(grid::col);
     math.on_library_columns(library::grid_columns);
+    math.on_library_pad(library::grid_pad);
+    math.on_header_height(header::height);
+    math.on_header_cover(header::cover);
+    math.on_content_pad(header::content_pad);
     wire_controls(&app, &tx);
     wire_lists(&app, &tx);
     wire_list_view(&app);
@@ -841,6 +846,7 @@ fn open_library(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
 fn open_album(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     let epoch = begin_list(app, "Album", "");
     CONTEXT.with(|c| *c.borrow_mut() = format!("spotify:album:{id}"));
+    if let Some(album) = seed_album(id) { return apply_album(app, album); }
     let _ = tx.send(Cmd::LoadAlbum(id.to_owned(), epoch));
 }
 
@@ -1440,18 +1446,23 @@ fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
         if LOAD_GEN.load(Ordering::Relaxed) != epoch {
             return;
         }
-        let songs = album.total.max(album.rows.len());
-        let total_ms: u64 = album.rows.iter().map(|r| r.duration_ms).sum();
-        add_tracks(&app, to_items(album.rows, false));
-        app.set_status("".into());
-        app.set_list_count(songs as i32);
-        app.set_list_title(album.name.into());
-        app.set_list_meta(format!("{} \u{2022} {} \u{2022} {}", album.artist, album.year, spotify::songs_duration(songs, total_ms)).into());
-        app.set_list_footer_date(album.date_long.into());
-        app.set_list_footer_copy(album.copyrights.join("\n").into());
-        app.set_list_cover_url(album.cover_url.as_str().into());
         covers.request(&album.cover_url);
+        apply_album(&app, album);
     });
+}
+
+/// Mostra o album na lista aberta: faixas, titulo, meta, rodape e URL da capa.
+fn apply_album(app: &App, album: spotify::AlbumData) {
+    let songs = album.total.max(album.rows.len());
+    let total_ms: u64 = album.rows.iter().map(|r| r.duration_ms).sum();
+    add_tracks(app, to_items(album.rows, false));
+    app.set_status("".into());
+    app.set_list_count(songs as i32);
+    app.set_list_title(album.name.into());
+    app.set_list_meta(format!("{} \u{2022} {} \u{2022} {}", album.artist, album.year, spotify::songs_duration(songs, total_ms)).into());
+    app.set_list_footer_date(album.date_long.into());
+    app.set_list_footer_copy(album.copyrights.join("\n").into());
+    app.set_list_cover_url(album.cover_url.into());
 }
 
 fn load_show(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, id: &str, epoch: u64) {
@@ -1509,6 +1520,27 @@ fn seed_show(id: &str) -> Option<spotify::ShowData> {
         description: "A short weekly show about software, tools and the people who build them.".into(),
         cover_url: String::new(),
         total: rows.len(),
+        rows,
+    })
+}
+
+/// GODRIFY_VIEW=album:seed (com GODRIFY_DRYRUN=1): album falso de 12 faixas, sem rede. Fora do DRYRUN devolve None.
+fn seed_album(id: &str) -> Option<spotify::AlbumData> {
+    if id != "seed" || std::env::var_os("GODRIFY_DRYRUN").is_none() { return None; }
+    let titles = ["Opening Credits", "Night Drive", "Glass Houses", "A Very Long Track Title That Should Elide Before It Reaches The Duration", "Static", "Slow Burn", "Interlude", "Paper Planes", "Low Tide", "Afterglow", "Hold the Line", "Closing Credits"];
+    let rows: Vec<spotify::TrackRow> = titles
+        .iter()
+        .enumerate()
+        .map(|(n, t)| spotify::TrackRow { title: (*t).into(), artist: "The Seeds".into(), uri: format!("spotify:track:seed{n}"), album: "Seed Album".into(), duration_ms: 150_000 + n as u64 * 17_000, ..Default::default() })
+        .collect();
+    Some(spotify::AlbumData {
+        total: rows.len(),
+        name: "Seed Album".into(),
+        artist: "The Seeds".into(),
+        year: "2026".into(),
+        date_long: "March 4, 2026".into(),
+        copyrights: vec!["\u{a9} 2026 Seed Records".into()],
+        cover_url: String::new(),
         rows,
     })
 }
