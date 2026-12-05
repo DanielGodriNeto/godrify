@@ -30,6 +30,12 @@ export component App inherits Window {
     in-out property <string> playing-uri;
     in-out property <[PlaylistItem]> playlists;
     in-out property <int> liked-count;
+    // Estado do painel Library (Sidebar); o Rust refaz a lista em library-changed.
+    in-out property <int> lib-filter;
+    in-out property <string> lib-query;
+    in-out property <int> lib-sort;
+    in-out property <bool> show-liked: true;
+    callback library-changed();
     in-out property <int> list-count;
     in-out property <string> selected-id: "liked";
     in-out property <string> list-title: @tr("Liked Songs");
@@ -168,7 +174,12 @@ export component App inherits Window {
                 playlists: root.playlists;
                 liked-count: root.liked-count;
                 selected-id: root.selected-id;
-                select(id) => { root.navigate("library", id); }
+                filter <=> root.lib-filter;
+                query <=> root.lib-query;
+                sort <=> root.lib-sort;
+                show-liked: root.show-liked;
+                changed => { root.library-changed(); }
+                select(kind, id) => { root.navigate(kind == "album" ? "album" : "library", id); }
             }
             VerticalLayout {
                 spacing: 0px;

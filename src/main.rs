@@ -1,4 +1,5 @@
 mod covers;
+mod library;
 mod titlebar;
 mod spotify;
 
@@ -101,6 +102,8 @@ thread_local! {
     static TRACKS: Indexed<TrackItem> = Indexed::default();
     static QUEUE: Indexed<TrackItem> = Indexed::default();
     static PLAYLISTS: Indexed<PlaylistItem> = Indexed::default();
+    /// Playlists + albuns salvos, sem filtro; PLAYLISTS (a lista da sidebar) e a visao filtrada disto.
+    static LIBRARY: RefCell<Vec<PlaylistItem>> = const { RefCell::new(Vec::new()) };
     static SHORTCUTS: Indexed<CardItem> = Indexed::default();
     static RECENT: Indexed<CardItem> = Indexed::default();
     static PLAYLIST_CARDS: Indexed<CardItem> = Indexed::default();
@@ -160,6 +163,10 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_tracks(ModelRc::from(TRACKS.with(|m| m.model.clone())));
     app.set_queue(ModelRc::from(QUEUE.with(|m| m.model.clone())));
     app.set_playlists(ModelRc::from(PLAYLISTS.with(|m| m.model.clone())));
+    let w = app.as_weak();
+    app.on_library_changed(move || {
+        if let Some(app) = w.upgrade() { refresh_library(&app); }
+    });
     app.set_shortcuts(ModelRc::from(SHORTCUTS.with(|m| m.model.clone())));
     app.set_shelves(ModelRc::from(SHELVES.with(Rc::clone)));
     app.set_popular(ModelRc::from(POPULAR.with(|m| m.model.clone())));
@@ -231,6 +238,7 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
     let (w, h) = size.as_deref().and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1280.0, 800.0));
     app.window().set_size(slint::LogicalSize::new(w, h));
     open_test_view(app, tx);
+    open_test_library(app);
     let delay = std::env::var("GODRIFY_SNAPSHOT_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(8000);
     let weak = app.as_weak();
     let timer = Timer::default();
@@ -538,7 +546,7 @@ fn open_library(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     if id == "liked" {
         app.set_list_title("Liked Songs".into());
         app.set_list_count(app.get_liked_count());
-    } else if let Some(p) = PLAYLISTS.with(|m| m.model.iter().find(|p| p.id == id)) {
+    } else if let Some(p) = LIBRARY.with(|l| l.borrow().iter().find(|p| p.id == id).cloned()) {
         app.set_list_title(p.name);
         app.set_list_count(p.total);
         app.set_list_color(COLORS.with(|c| c.borrow().get(p.cover_url.as_str()).copied()).unwrap_or(NEUTRAL));
@@ -728,7 +736,10 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
     };
     {
         let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
-        thread::spawn(move || load_playlists(&sp, &ui, &covers));
+        thread::spawn(move || {
+            load_playlists(&sp, &ui, &covers);
+            load_saved_albums(&sp, &ui, &covers);
+        });
     }
     {
         let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
@@ -860,6 +871,7 @@ fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
     TRACKS.with(|m| m.apply(url, &img));
     QUEUE.with(|m| m.apply(url, &img));
     PLAYLISTS.with(|m| m.apply(url, &img));
+    LIBRARY.with(|l| l.borrow_mut().iter_mut().filter(|p| p.cover_url == url).for_each(|p| p.cover = img.clone()));
     SHORTCUTS.with(|m| m.apply(url, &img));
     RECENT.with(|m| m.apply(url, &img));
     PLAYLIST_CARDS.with(|m| m.apply(url, &img));
@@ -987,10 +999,11 @@ fn load_playlists(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, cov
         for p in &rows {
             covers.request(&p.cover_url);
         }
-        let _ = ui.upgrade_in_event_loop(move |_| {
-            let items: Vec<PlaylistItem> = rows.into_iter().map(playlist_item).collect();
+        let _ = ui.upgrade_in_event_loop(move |app| {
+            let items: Vec<PlaylistItem> = rows.into_iter().map(|r| playlist_item(r, "playlist")).collect();
             PLAYLIST_CARDS.with(|m| m.extend(items.iter().map(playlist_card).collect()));
-            PLAYLISTS.with(|m| m.extend(items));
+            LIBRARY.with(|l| l.borrow_mut().extend(items));
+            refresh_library(&app);
             refresh_home();
         });
         offset += 50;
@@ -1063,15 +1076,70 @@ fn set_status(ui: &slint::Weak<App>, msg: String) {
     let _ = ui.upgrade_in_event_loop(move |app| app.set_status(msg.into()));
 }
 
-fn playlist_item(p: spotify::PlaylistRow) -> PlaylistItem {
+fn playlist_item(p: spotify::PlaylistRow, kind: &str) -> PlaylistItem {
+    let label = if kind == "album" { "Album" } else { "Playlist" };
     PlaylistItem {
         id: p.id.into(),
         name: p.name.into(),
-        subtitle: format!("Playlist \u{2022} {}", p.owner).into(),
+        subtitle: format!("{label} \u{2022} {}", p.owner).into(),
+        kind: kind.into(),
+        creator: p.owner.into(),
         cover_url: p.cover_url.into(),
         total: p.total as i32,
         ..Default::default()
     }
+}
+
+/// Albuns salvos entram na Library depois das playlists (scope user-library-read, que ja temos).
+fn load_saved_albums(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers) {
+    let mut offset = 0;
+    loop {
+        let (rows, total) = match spotify::saved_albums_page(sp, offset) {
+            Ok(p) => p,
+            Err(e) => return set_status(ui, format!("Couldn't load saved albums: {e}")),
+        };
+        for r in &rows {
+            covers.request(&r.cover_url);
+        }
+        let _ = ui.upgrade_in_event_loop(move |app| {
+            LIBRARY.with(|l| l.borrow_mut().extend(rows.into_iter().map(|r| playlist_item(r, "album"))));
+            refresh_library(&app);
+        });
+        offset += 50;
+        if offset >= total {
+            return;
+        }
+    }
+}
+
+/// Refaz a lista da sidebar a partir de LIBRARY com o filtro, a busca e a ordem atuais da UI.
+fn refresh_library(app: &App) {
+    let (filter, query, sort) = (library::Filter::from_i32(app.get_lib_filter()), app.get_lib_query(), library::Sort::from_i32(app.get_lib_sort()));
+    app.set_show_liked(library::liked_visible(filter, &query));
+    let items = LIBRARY.with(|l| {
+        let all = l.borrow();
+        let entries: Vec<library::Entry> = all.iter().map(|p| library::Entry { kind: &p.kind, name: &p.name, creator: &p.creator }).collect();
+        library::visible(&entries, filter, &query, sort).into_iter().map(|i| all[i].clone()).collect()
+    });
+    PLAYLISTS.with(|m| m.reset(items));
+}
+
+/// GODRIFY_LIBFILTER=playlists|albums, GODRIFY_LIBQUERY=<texto>, GODRIFY_LIBSORT=alpha|creator: mesmo caminho da UI.
+fn open_test_library(app: &App) {
+    match std::env::var("GODRIFY_LIBFILTER").as_deref() {
+        Ok("playlists") => app.set_lib_filter(1),
+        Ok("albums") => app.set_lib_filter(2),
+        _ => {}
+    }
+    match std::env::var("GODRIFY_LIBSORT").as_deref() {
+        Ok("alpha") => app.set_lib_sort(1),
+        Ok("creator") => app.set_lib_sort(2),
+        _ => {}
+    }
+    if let Ok(q) = std::env::var("GODRIFY_LIBQUERY") {
+        app.set_lib_query(q.into());
+    }
+    app.invoke_library_changed();
 }
 
 fn playlist_card(p: &PlaylistItem) -> CardItem {

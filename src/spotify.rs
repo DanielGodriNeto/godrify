@@ -281,6 +281,23 @@ pub fn playlists_page(sp: &AuthCodePkceSpotify, offset: u32) -> Result<(Vec<Play
     Ok((rows, page.total))
 }
 
+/// Albuns salvos (scope user-library-read). Reusa `PlaylistRow`: owner = artistas, total = faixas.
+pub fn saved_albums_page(sp: &AuthCodePkceSpotify, offset: u32) -> Result<(Vec<PlaylistRow>, u32), String> {
+    let page = sp.current_user_saved_albums_manual(None, Some(50), Some(offset)).map_err(|e| e.to_string())?;
+    let rows = page
+        .items
+        .into_iter()
+        .map(|s| PlaylistRow {
+            id: s.album.id.id().to_owned(),
+            name: s.album.name,
+            owner: s.album.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "),
+            cover_url: pick_large(s.album.images.iter().map(|i| (i.url.clone(), i.width.unwrap_or(0)))),
+            total: s.album.tracks.total,
+        })
+        .collect();
+    Ok((rows, page.total))
+}
+
 /// Busca de musicas (10 primeiras: o Spotify limitou o maximo em 10 e limit maior da 400).
 pub fn search(sp: &AuthCodePkceSpotify, query: &str) -> Result<Vec<TrackRow>, String> {
     let res = sp
