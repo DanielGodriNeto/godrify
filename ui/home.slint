@@ -1,26 +1,9 @@
 import { Theme } from "theme.slint";
 import { Icon, Shapes, CoverPlaceholder } from "icons.slint";
+import { Chip } from "shared.slint";
 
 export struct CardItem { id: string, kind: string, title: string, subtitle: string, cover: image, cover-url: string }
 export struct Shelf { title: string, items: [CardItem] }
-
-component Chip inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected;
-    height: 32px;
-    width: chip-text.preferred-width + 24px;
-    border-radius: Theme.radius-full;
-    animate background { duration: Theme.duration-fast; easing: Theme.ease-standard; }
-    background: root.selected ? #ffffff : (chip-area.has-hover ? Theme.chip-hover : Theme.chip-bg);
-    chip-area := TouchArea { }
-    chip-text := Text {
-        text: root.label;
-        color: root.selected ? #000000 : Theme.text;
-        font-size: Theme.font-small;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
 
 component ShortcutTile inherits Rectangle {
     in property <CardItem> item;

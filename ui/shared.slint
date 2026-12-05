@@ -1,0 +1,49 @@
+import { Theme } from "theme.slint";
+import { Icon, Shapes } from "icons.slint";
+
+// Pilula de filtro. idle/hover-bg: cores do fundo nao selecionado.
+export component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <color> idle-bg: Theme.chip-bg;
+    in property <color> hover-bg: Theme.chip-hover;
+    callback clicked();
+    height: 32px;
+    width: chip-text.preferred-width + 24px;
+    border-radius: Theme.radius-full;
+    animate background { duration: Theme.duration-fast; easing: Theme.ease-standard; }
+    background: root.selected ? #ffffff : (chip-area.has-hover ? root.hover-bg : root.idle-bg);
+    chip-area := TouchArea { clicked => { root.clicked(); } }
+    chip-text := Text {
+        text: root.label;
+        color: root.selected ? #000000 : Theme.text;
+        font-size: Theme.font-small;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Botao redondo play/pause. icon-nudge: ajuste optico em x do triangulo.
+export component PlayButton inherits Rectangle {
+    in property <bool> playing;
+    in property <length> size: 32px;
+    in property <length> icon-size: 14px;
+    in property <length> icon-nudge: 0px;
+    in property <color> bg: Theme.text;
+    in property <color> icon-fill: Theme.base;
+    callback clicked;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.bg;
+    transform-scale: area.has-hover ? 1.04 : 1.0;
+    animate transform-scale { duration: Theme.duration-short; easing: Theme.ease-standard; }
+    Icon {
+        x: (parent.width - self.width) / 2 + root.icon-nudge;
+        y: (parent.height - self.height) / 2;
+        d: root.playing ? Shapes.pause : Shapes.play;
+        size: root.icon-size;
+        fill: root.icon-fill;
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}

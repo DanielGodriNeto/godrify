@@ -1,6 +1,7 @@
 import { Theme, TitleFit } from "theme.slint";
 import { Panel } from "panel.slint";
 import { Icon, Shapes, CoverPlaceholder } from "icons.slint";
+import { PlayButton } from "shared.slint";
 
 export struct TrackItem { title: string, artist: string, uri: string, album: string, duration: string, liked: bool, cover: image, cover-url: string, album-id: string, artist-id: string }
 
@@ -160,18 +161,6 @@ component HeaderRow inherits Rectangle {
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.hover; }
 }
 
-export component PlayButton inherits Rectangle {
-    callback clicked;
-    width: 56px;
-    height: 56px;
-    border-radius: 28px;
-    background: Theme.accent;
-    transform-scale: area.has-hover ? 1.04 : 1.0;
-    animate transform-scale { duration: Theme.duration-short; easing: Theme.ease-standard; }
-    area := TouchArea { clicked => { root.clicked(); } }
-    Icon { d: Shapes.play; size: 24px; x: 17px; y: 16px; fill: #000000; }
-}
-
 export component TrackList inherits Panel {
     in property <[TrackItem]> tracks;
     in property <string> status;
@@ -274,6 +263,7 @@ export component TrackList inherits Panel {
                     spacing: 24px;
                     alignment: start;
                     PlayButton {
+                        size: 56px; icon-size: 24px; icon-nudge: 1px; bg: Theme.accent; icon-fill: #000000;
                         clicked => { root.play-all(); }
                     }
                     Rectangle {

@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icon, Shapes } from "icons.slint";
+import { PlayButton } from "shared.slint";
 
 // Botao so com icone (contorno). active = verde (shuffle/repeat/like ligados).
 component IconButton inherits Rectangle {
@@ -33,25 +34,6 @@ component IconButton inherits Rectangle {
 }
 
 export struct DeviceItem { id: string, name: string, kind: string, active: bool }
-
-component PlayButton inherits Rectangle {
-    in property <bool> playing;
-    callback clicked;
-    width: 32px;
-    height: 32px;
-    border-radius: 16px;
-    background: Theme.text;
-    transform-scale: area.has-hover ? 1.04 : 1.0;
-    animate transform-scale { duration: Theme.duration-short; easing: Theme.ease-standard; }
-    Icon {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        d: root.playing ? Shapes.pause : Shapes.play;
-        size: 14px;
-        fill: Theme.base;
-    }
-    area := TouchArea { clicked => { root.clicked(); } }
-}
 
 component TimeLabel inherits Text {
     color: Theme.subdued;

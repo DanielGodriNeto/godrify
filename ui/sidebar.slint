@@ -1,27 +1,10 @@
 import { Theme } from "theme.slint";
 import { Panel } from "panel.slint";
 import { Icon, Shapes, CoverPlaceholder } from "icons.slint";
+import { Chip } from "shared.slint";
 import { ListView } from "std-widgets.slint";
 
 export struct PlaylistItem { id: string, name: string, subtitle: string, cover: image, cover-url: string, total: int }
-
-component Chip inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected;
-    callback clicked();
-    height: 32px;
-    width: chip-text.preferred-width + 24px;
-    border-radius: Theme.radius-full;
-    background: root.selected ? #ffffff : #ffffff12;
-    chip-text := Text {
-        text: root.label;
-        color: root.selected ? #000000 : Theme.text;
-        font-size: 14px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    TouchArea { clicked => { root.clicked(); } }
-}
 
 component LibraryRow inherits Rectangle {
     in property <string> name;
@@ -114,9 +97,9 @@ export component Sidebar inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 alignment: start;
-                Chip { label: @tr("Playlists"); selected: root.filter == 1; clicked => { root.filter = root.filter == 1 ? 0 : 1; } }
-                Chip { label: @tr("Artists"); selected: root.filter == 2; clicked => { root.filter = root.filter == 2 ? 0 : 2; } }
-                Chip { label: @tr("Albums"); selected: root.filter == 3; clicked => { root.filter = root.filter == 3 ? 0 : 3; } }
+                Chip { idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Playlists"); selected: root.filter == 1; clicked => { root.filter = root.filter == 1 ? 0 : 1; } }
+                Chip { idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Artists"); selected: root.filter == 2; clicked => { root.filter = root.filter == 2 ? 0 : 2; } }
+                Chip { idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Albums"); selected: root.filter == 3; clicked => { root.filter = root.filter == 3 ? 0 : 3; } }
             }
             HorizontalLayout {
                 height: 32px;

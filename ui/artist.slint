@@ -1,6 +1,7 @@
 import { Theme, TitleFit } from "theme.slint";
 import { Panel } from "panel.slint";
-import { TrackItem, TrackRow, PlayButton } from "tracklist.slint";
+import { TrackItem, TrackRow } from "tracklist.slint";
+import { PlayButton } from "shared.slint";
 import { CardItem, ShelfSection } from "home.slint";
 
 export component ArtistView inherits Panel {
@@ -61,6 +62,7 @@ export component ArtistView inherits Panel {
                     padding-right: 24px;
                     alignment: start;
                     PlayButton {
+                        size: 56px; icon-size: 24px; icon-nudge: 1px; bg: Theme.accent; icon-fill: #000000;
                         y: 16px;
                         clicked => { root.play-artist(); }
                     }
