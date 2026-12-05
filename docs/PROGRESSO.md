@@ -15,15 +15,21 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - Login: imprime a URL no stderr (`src/spotify.rs:138`); o app oficial toca o áudio, Godrify controla via Web API.
 
 ## Fila (prioridade de cima para baixo)
-- [ ] Verificar ponta a ponta: login, curtidas, tocar, barra atualiza
-- [ ] Gerar spec de referência via REA (xpui.spa) em ../godrify-ref/SPEC.md
+- [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
+- [ ] Hook GODRIFY_SNAPSHOT (PrintWindow sai branco: renderer GPU) — em andamento
 - [ ] Velocidade: tirar `sleep(700ms)` do Transfer (`src/main.rs:575`) e `sleep(300ms)` pós-comando (`:587`) do worker; poll não pode parar
 - [ ] Bug: `seek`/`set_volume` usam device `None` (`src/spotify.rs:370,374`); usar `device_id` como toggle/skip
 - [ ] Bug: `list_count` vaza da lista anterior em álbum (`src/main.rs:414,445,720`)
-- [ ] (preenchido a partir da SPEC: lacunas de paridade ordenadas por impacto)
+- [ ] Paridade lote A (cores/medidas, ver SPEC §6 #1,2,5,6,9,10): linha selecionada #ffffff24 / hover #ffffff1a; margem Home 16px (24px ≥1024); degradê do header 232px + overlay preto 60%; trilho do progresso #ffffff1a; action bar 56px padding 12/24; chip #ffffff1a + hover .1s
+- [ ] Paridade lote B (motion/sombra, SPEC #4,7,8): easing cubic-bezier(.3,0,0,1) nos animate; sombra do menu (y16 b24 + y6 b8); sombra da capa blur 60
+- [ ] Paridade lote C (SPEC #3): cards da Home com fundo #181818 e botão play verde que sobe 8px em .2s no hover
+- [ ] Paridade lote D: 7 lacunas menores da SPEC §6 (fontes 13/15 fora da escala, raio 6 dos cards, durações 100/200, scrollbar)
+- [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
 - [ ] Limpeza: unificar `Chip` (home/sidebar) e `PlayButton` (playerbar/tracklist); extrair `match cmd` do `worker` (`src/main.rs:500`); device type sem `format!("{:?}")`
 
 ## Feito
+- [x] SPEC de referência (../godrify-ref/SPEC.md, CSS do xpui.spa; JS não minerado) (2026-12-05)
+- [x] Verificação: build 0 warnings, app sobe logado sem erros de API (2026-12-05)
 - [x] Mapa do projeto: docs/MAPA.md + codegraph (2026-12-05)
 
 ## Bloqueios

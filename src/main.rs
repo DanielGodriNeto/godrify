@@ -210,7 +210,32 @@ fn main() -> Result<(), slint::PlatformError> {
 
     thread::spawn(move || worker(weak, rx, covers));
     titlebar::darken(app.window());
+    let _snapshot = snapshot_hook(&app);
     app.run()
+}
+
+/// Gancho de teste: com GODRIFY_SNAPSHOT=<png> salva um print da janela apos
+/// GODRIFY_SNAPSHOT_DELAY_MS (8000) e sai. GODRIFY_SIZE=WxH (1280x800) fixa o tamanho.
+fn snapshot_hook(app: &App) -> Option<Timer> {
+    let path = std::env::var("GODRIFY_SNAPSHOT").ok()?;
+    let size = std::env::var("GODRIFY_SIZE").ok();
+    let (w, h) = size.as_deref().and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1280.0, 800.0));
+    app.window().set_size(slint::LogicalSize::new(w, h));
+    let delay = std::env::var("GODRIFY_SNAPSHOT_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(8000);
+    let weak = app.as_weak();
+    let timer = Timer::default();
+    timer.start(TimerMode::SingleShot, Duration::from_millis(delay), move || {
+        let Some(app) = weak.upgrade() else { return };
+        let saved = app.window().take_snapshot().map_err(|e| e.to_string()).and_then(|b| {
+            image::save_buffer(&path, slint::SharedPixelBuffer::as_bytes(&b), b.width(), b.height(), image::ColorType::Rgba8).map_err(|e| e.to_string())
+        });
+        match saved {
+            Ok(()) => eprintln!("snapshot saved: {path}"),
+            Err(e) => eprintln!("snapshot failed: {e}"),
+        }
+        let _ = slint::quit_event_loop();
+    });
+    Some(timer)
 }
 
 /// Seek, volume, shuffle, repeat e like: atualiza a UI na hora e manda o comando.
