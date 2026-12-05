@@ -71,7 +71,7 @@ export component ShelfCard inherits Rectangle {
     width: root.card-w;
     height: root.card-w + 78px;
     border-radius: Theme.radius-lg;
-    property <bool> hovered: card-area.has-hover || card-play-area.has-hover;
+    out property <bool> hovered: card-area.has-hover || card-play-area.has-hover;
     background: root.hovered ? Theme.card-hover : transparent;
     animate background { duration: Theme.duration-long; easing: Theme.ease-standard; }
     card-area := TouchArea { clicked => { root.activated(); } }

@@ -3,6 +3,7 @@ mod feed;
 mod grid;
 mod library;
 mod listsort;
+mod search;
 mod titlebar;
 mod spotify;
 mod volume;
@@ -125,6 +126,10 @@ thread_local! {
     static FOUND_ALBUMS: Indexed<CardItem> = Indexed::default();
     static FOUND_PLAYLISTS: Indexed<CardItem> = Indexed::default();
     static SEARCH_SHELVES: Rc<VecModel<Shelf>> = Rc::default();
+    /// Top result da busca (0 ou 1 card) e grade de buscas recentes.
+    static TOP: Indexed<CardItem> = Indexed::default();
+    static RECENT_SEARCHES: Indexed<CardItem> = Indexed::default();
+    static RECENT_LIST: RefCell<Vec<search::Recent>> = const { RefCell::new(Vec::new()) };
     /// Cor de destaque de cada capa ja decodificada (url -> cor), para os cabecalhos.
     /// Mini player: criado no primeiro clique do botao, depois so mostrado/escondido.
     static MINI: RefCell<Option<MiniPlayer>> = const { RefCell::new(None) };
@@ -189,6 +194,8 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_popular(ModelRc::from(POPULAR.with(|m| m.model.clone())));
     app.set_discography(ModelRc::from(DISCO.with(|m| m.model.clone())));
     app.set_search_shelves(ModelRc::from(SEARCH_SHELVES.with(Rc::clone)));
+    app.set_search_top(ModelRc::from(TOP.with(|m| m.model.clone())));
+    app.set_recent_searches(ModelRc::from(RECENT_SEARCHES.with(|m| m.model.clone())));
     app.set_menu_items(ModelRc::from(MENU.with(Rc::clone)));
     app.set_devices(ModelRc::from(DEVICES.with(Rc::clone)));
     app.set_greeting(greeting().into());
@@ -201,6 +208,8 @@ fn main() -> Result<(), slint::PlatformError> {
             let _ = weak.upgrade_in_event_loop(move |app| apply_cover(&app, &url, Image::from_rgba8(buf), Color::from_rgb_u8(r, g, b)));
         }
     });
+
+    wire_recents(&app, &covers);
 
     let (w, c) = (weak.clone(), covers.clone());
     app.on_disco_filter_selected(move |i| {
@@ -1261,6 +1270,8 @@ fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
         app.set_artist_cover(img.clone());
         app.set_artist_color(color);
     }
+    TOP.with(|m| m.apply(url, &img));
+    RECENT_SEARCHES.with(|m| m.apply(url, &img));
     POPULAR.with(|m| m.apply(url, &img));
     DISCO.with(|m| m.apply(url, &img));
     FOUND_ARTISTS.with(|m| m.apply(url, &img));
@@ -1486,7 +1497,8 @@ fn to_items(rows: Vec<spotify::TrackRow>, liked: bool) -> Vec<TrackItem> {
 fn run_search(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, query: String) {
     let q = query.trim().to_owned();
     if q.is_empty() {
-        let _ = ui.upgrade_in_event_loop(|app| show_search(&app, spotify::SearchData::default(), String::new()));
+        let covers = covers.clone();
+        let _ = ui.upgrade_in_event_loop(move |app| show_search(&app, spotify::SearchData::default(), String::new(), &covers));
         return;
     }
     let result = spotify::search_all(sp, &q);
@@ -1505,11 +1517,12 @@ fn run_search(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
         };
         let cards = data.artists.iter().map(|a| &a.cover_url).chain(data.albums.iter().map(|a| &a.cover_url)).chain(data.playlists.iter().map(|p| &p.cover_url));
         cards.for_each(|u| covers.request(u));
-        show_search(&app, data, msg);
+        show_search(&app, data, msg, &covers);
     });
 }
 
-fn show_search(app: &App, data: spotify::SearchData, msg: String) {
+fn show_search(app: &App, data: spotify::SearchData, msg: String, covers: &Covers) {
+    show_top(&data, &app.get_search_query(), covers);
     let artists = data.artists.into_iter().map(|a| CardItem { id: a.id.into(), kind: "artist".into(), title: a.name.into(), subtitle: "Artist".into(), cover_url: a.cover_url.into(), ..Default::default() });
     let playlists = data.playlists.into_iter().map(|p| CardItem { id: p.id.into(), kind: "playlist".into(), title: p.name.into(), subtitle: format!("By {}", p.owner).into(), cover_url: p.cover_url.into(), ..Default::default() });
     FOUND_ARTISTS.with(|m| m.reset(artists.collect()));
@@ -1519,6 +1532,87 @@ fn show_search(app: &App, data: spotify::SearchData, msg: String) {
     SEARCH_SHELVES.with(|m| m.set_vec(shelves.into_iter().flatten().collect::<Vec<_>>()));
     app.set_search_results(ModelRc::from(Rc::new(VecModel::from(to_items(data.tracks, false)))));
     app.set_search_status(msg.into());
+}
+
+/// Escolhe e mostra o card "Top result" (so a busca com resultados tem um).
+fn show_top(data: &spotify::SearchData, query: &str, covers: &Covers) {
+    let artists: Vec<&str> = data.artists.iter().map(|a| a.name.as_str()).collect();
+    let albums: Vec<&str> = data.albums.iter().map(|a| a.name.as_str()).collect();
+    let tracks: Vec<&str> = data.tracks.iter().map(|t| t.title.as_str()).collect();
+    let card = match search::top_result(query, &artists, &albums, &tracks) {
+        Some((search::Kind::Artist, i)) => artist_card(&data.artists[i]),
+        Some((search::Kind::Album, i)) => {
+            let a = &data.albums[i];
+            CardItem { id: a.id.as_str().into(), kind: "album".into(), title: a.name.as_str().into(), cover_url: a.cover_url.as_str().into(), ..Default::default() }
+        }
+        Some((search::Kind::Track, i)) => track_card(&data.tracks[i]),
+        None => return TOP.with(|m| m.reset(Vec::new())),
+    };
+    covers.request(card.cover_url.as_str());
+    TOP.with(|m| m.reset(vec![card]));
+}
+
+fn recent_card(r: &search::Recent) -> CardItem {
+    CardItem { id: r.id.as_str().into(), kind: r.kind.as_str().into(), title: r.name.as_str().into(), subtitle: r.subtitle.as_str().into(), cover_url: r.image.as_str().into(), ..Default::default() }
+}
+
+fn refresh_recents(covers: &Covers) {
+    let cards: Vec<CardItem> = RECENT_LIST.with(|l| l.borrow().iter().map(recent_card).collect());
+    cards.iter().for_each(|c| covers.request(c.cover_url.as_str()));
+    RECENT_SEARCHES.with(|m| m.reset(cards));
+}
+
+/// Grava a lista (a menos que seja a semente de teste, so em memoria).
+fn persist_recents() {
+    if !seeded_recents() {
+        RECENT_LIST.with(|l| search::save(&l.borrow()));
+    }
+}
+
+fn seeded_recents() -> bool {
+    std::env::var_os("GODRIFY_DRYRUN").is_some() && std::env::var("GODRIFY_RECENTS").is_ok_and(|v| v == "seed")
+}
+
+/// Acha o item aberto na busca (top, prateleiras, recentes ou faixas) para guardar como recente.
+fn find_opened(app: &App, id: &str, kind: &str) -> Option<search::Recent> {
+    let card = [&TOP, &FOUND_ARTISTS, &FOUND_ALBUMS, &FOUND_PLAYLISTS, &RECENT_SEARCHES]
+        .iter()
+        .find_map(|ix| ix.with(|m| m.model.iter().find(|c| c.id == id && c.kind == kind)))
+        .or_else(|| app.get_search_results().iter().find(|t| t.uri == id).map(|t| CardItem { id: t.uri, kind: "track".into(), title: t.title, subtitle: t.artist, cover_url: t.cover_url, ..Default::default() }))?;
+    let subtitle = if card.kind == "track" {
+        format!("Song \u{2022} {}", card.subtitle)
+    } else if card.subtitle.is_empty() {
+        search::kind_label(kind).to_owned()
+    } else {
+        card.subtitle.to_string()
+    };
+    Some(search::Recent { id: card.id.to_string(), uri: search::uri_of(id, kind), kind: kind.to_owned(), name: card.title.to_string(), subtitle, image: card.cover_url.to_string() })
+}
+
+fn wire_recents(app: &App, covers: &Covers) {
+    let list = if seeded_recents() { search::seed() } else { search::load() };
+    RECENT_LIST.with(|l| *l.borrow_mut() = list);
+    refresh_recents(covers);
+    let (w, c) = (app.as_weak(), covers.clone());
+    app.on_search_opened(move |id, kind| {
+        let Some(app) = w.upgrade() else { return };
+        let Some(item) = find_opened(&app, &id, &kind) else { return };
+        RECENT_LIST.with(|l| search::push_front(&mut l.borrow_mut(), item));
+        persist_recents();
+        refresh_recents(&c);
+    });
+    let c = covers.clone();
+    app.on_remove_recent(move |id, kind| {
+        RECENT_LIST.with(|l| search::remove(&mut l.borrow_mut(), &search::uri_of(&id, &kind)));
+        persist_recents();
+        refresh_recents(&c);
+    });
+    let c = covers.clone();
+    app.on_clear_recents(move || {
+        RECENT_LIST.with(|l| l.borrow_mut().clear());
+        persist_recents();
+        refresh_recents(&c);
+    });
 }
 
 fn set_status(ui: &slint::Weak<App>, msg: String) {

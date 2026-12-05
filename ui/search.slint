@@ -1,8 +1,9 @@
 import { Theme } from "theme.slint";
 import { Panel } from "panel.slint";
 import { TrackItem } from "tracklist.slint";
-import { Shelf, ShelfSection } from "home.slint";
-import { Chip } from "shared.slint";
+import { CardItem, Shelf, ShelfCard, ShelfSection } from "home.slint";
+import { Chip, GridMath } from "shared.slint";
+import { Icon, Shapes } from "icons.slint";
 
 component SongRow inherits Rectangle {
     in property <TrackItem> track;
@@ -23,11 +24,89 @@ component SongRow inherits Rectangle {
     }
 }
 
+// Card grande do "Top result": capa, nome, tipo e play no hover.
+component TopCard inherits Rectangle {
+    in property <CardItem> item;
+    callback activated();
+    callback played();
+    height: 232px;
+    border-radius: Theme.radius-lg;
+    property <bool> hovered: top-area.has-hover || top-play-area.has-hover;
+    background: root.hovered ? #282828 : #181818;
+    animate background { duration: Theme.duration-long; easing: Theme.ease-standard; }
+    top-area := TouchArea { clicked => { root.activated(); } }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+        Rectangle {
+            height: 92px;
+            Rectangle {
+                x: 0px;
+                width: 92px;
+                height: 92px;
+                border-radius: root.item.kind == "artist" ? Theme.radius-full : Theme.radius-base;
+                background: Theme.elevated;
+                clip: true;
+                Image { source: root.item.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+            }
+        }
+        Text { text: root.item.title; color: Theme.text; font-size: 32px; font-weight: 700; overflow: elide; }
+        Rectangle {
+            height: 28px;
+            Rectangle {
+                x: 0px;
+                width: type-text.preferred-width + 24px;
+                height: 28px;
+                border-radius: Theme.radius-full;
+                background: #0f0f0f;
+                type-text := Text {
+                    text: root.item.kind == "artist" ? @tr("Artist") : (root.item.kind == "album" ? @tr("Album") : (root.item.kind == "track" ? @tr("Song") : @tr("Playlist")));
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    top-play := Rectangle {
+        x: root.width - 20px - Theme.card-play-size;
+        y: root.height - 20px - Theme.card-play-size + (root.hovered ? 0px : 8px);
+        width: Theme.card-play-size;
+        height: Theme.card-play-size;
+        border-radius: Theme.radius-full;
+        background: top-play-area.pressed ? #1abc54 : (top-play-area.has-hover ? #3be477 : Theme.accent);
+        opacity: root.hovered ? 1 : 0;
+        animate opacity { duration: Theme.duration-200; easing: Theme.ease-standard; }
+        animate y { duration: Theme.duration-200; easing: Theme.ease-standard; }
+        accessible-role: button;
+        accessible-label: @tr("Play {}", root.item.title);
+        Icon {
+            d: Shapes.play;
+            size: 20px;
+            x: (parent.width - 20px) / 2;
+            y: (parent.height - 20px) / 2;
+            fill: #000000;
+        }
+        top-play-area := TouchArea { enabled: root.hovered; clicked => { root.played(); } }
+    }
+}
+
 export component SearchView inherits Panel {
     in property <[TrackItem]> results;
     in property <[Shelf]> shelves;
     in property <string> status;
     in property <string> query;
+    in property <[CardItem]> top;
+    in property <[CardItem]> recents;
+    callback search-opened(string, string);
+    callback remove-recent(string, string);
+    callback clear-recents();
+    property <length> margin: 8px;
+    property <int> cols: GridMath.columns(root.width - 32px);
+    property <length> card-w: (root.width - 32px) / root.cols;
+    property <int> recent-rows: Math.ceil(root.recents.length / root.cols);
     callback play-track(string);
     callback open(string, string);
     callback play(string, string);
@@ -39,12 +118,70 @@ export component SearchView inherits Panel {
     VerticalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        if root.query == "" : Text {
+        if root.query == "" && root.recents.length == 0 : Text {
             height: 64px;
             text: @tr("Search for songs, artists, albums or playlists.");
             color: Theme.subdued;
             font-size: 14px;
             vertical-alignment: center;
+        }
+        if root.query == "" && root.recents.length > 0 : Rectangle {
+            vertical-stretch: 1;
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: 56px + root.recent-rows * (root.card-w + 78px) + 24px;
+                Text {
+                    x: 0px;
+                    y: 0px;
+                    height: 56px;
+                    text: @tr("Recent searches");
+                    color: Theme.text;
+                    font-size: 24px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                for item[i] in root.recents : Rectangle {
+                    x: GridMath.col(i, root.cols) * root.card-w;
+                    y: 56px + GridMath.row(i, root.cols) * (root.card-w + 78px);
+                    width: root.card-w;
+                    height: root.card-w + 78px;
+                    card := ShelfCard {
+                        card-w: root.card-w;
+                        item: item;
+                        activated => { root.search-opened(item.id, item.kind); root.open(item.id, item.kind); }
+                        played => { root.play(item.id, item.kind); }
+                    }
+                    Rectangle {
+                        x: parent.width - 16px - 28px;
+                        y: 16px + 8px;
+                        width: 28px;
+                        height: 28px;
+                        border-radius: Theme.radius-full;
+                        background: x-area.has-hover ? #000000 : #000000b3;
+                        opacity: card.hovered || x-area.has-hover ? 1 : 0;
+                        animate opacity { duration: Theme.duration-200; easing: Theme.ease-standard; }
+                        accessible-role: button;
+                        accessible-label: @tr("Remove {}", item.title);
+                        Text { text: "\u{d7}"; color: Theme.text; font-size: 20px; horizontal-alignment: center; vertical-alignment: center; }
+                        x-area := TouchArea { clicked => { root.remove-recent(item.id, item.kind); } }
+                    }
+                }
+                Rectangle {
+                    x: parent.width - clear-text.preferred-width - 16px;
+                    y: 0px;
+                    width: clear-text.preferred-width + 16px;
+                    height: 56px;
+                    clear-text := Text {
+                        text: @tr("Clear recent searches");
+                        color: clear-area.has-hover ? Theme.text : Theme.subdued;
+                        font-size: 14px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    clear-area := TouchArea { clicked => { root.clear-recents(); } }
+                }
+            }
         }
         if root.query != "" && root.status != "" : VerticalLayout {
             height: 64px;
@@ -71,23 +208,42 @@ export component SearchView inherits Panel {
                 content := VerticalLayout {
                     width: parent.width;
                     spacing: 0px;
-                    if root.show-songs && root.results.length > 0 : Text {
-                        height: 32px;
-                        text: @tr("Songs");
-                        color: Theme.text;
-                        font-size: 22px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
-                    if root.show-songs : VerticalLayout {
-                        padding-top: 8px;
-                        padding-bottom: 16px;
-                        for t[i] in root.results : SongRow {
-                            // Em "All" so as 4 primeiras, como no app oficial; em "Songs" todas.
-                            visible: root.filter == "Songs" || i < 4;
-                            height: self.visible ? 56px : 0px;
-                            track: t;
-                            clicked => { root.play-track(t.uri); }
+                    HorizontalLayout {
+                        spacing: 24px;
+                        if root.filter == "All" && root.top.length > 0 : VerticalLayout {
+                            width: 380px;
+                            Text { height: 32px; text: @tr("Top result"); color: Theme.text; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+                            VerticalLayout {
+                                padding-top: 8px;
+                                padding-bottom: 16px;
+                                TopCard {
+                                    item: root.top[0];
+                                    activated => { root.search-opened(root.top[0].id, root.top[0].kind); root.open(root.top[0].id, root.top[0].kind); }
+                                    played => { root.play(root.top[0].id, root.top[0].kind); }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            if root.show-songs && root.results.length > 0 : Text {
+                                height: 32px;
+                                text: @tr("Songs");
+                                color: Theme.text;
+                                font-size: 22px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            if root.show-songs : VerticalLayout {
+                                padding-top: 8px;
+                                padding-bottom: 16px;
+                                for t[i] in root.results : SongRow {
+                                    // Em "All" so as 4 primeiras, como no app oficial; em "Songs" todas.
+                                    visible: root.filter == "Songs" || i < 4;
+                                    height: self.visible ? 56px : 0px;
+                                    track: t;
+                                    clicked => { root.search-opened(t.uri, "track"); root.play-track(t.uri); }
+                                }
+                            }
                         }
                     }
                     for shelf in root.shelves : ShelfSection {
@@ -95,7 +251,7 @@ export component SearchView inherits Panel {
                         height: self.visible ? self.preferred-height : 0px;
                         shelf: shelf;
                         padding-bottom: 16px;
-                        item-open(id, kind) => { root.open(id, kind); }
+                        item-open(id, kind) => { root.search-opened(id, kind); root.open(id, kind); }
                         item-play(id, kind) => { root.play(id, kind); }
                         show-all => { root.show-all(shelf.title); }
                     }

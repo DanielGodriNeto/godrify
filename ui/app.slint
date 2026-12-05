@@ -88,6 +88,11 @@ export component App inherits Window {
     in-out property <float> artist-scroll;
     callback disco-filter-selected(int);
     in-out property <[Shelf]> search-shelves;
+    in-out property <[CardItem]> search-top;
+    in-out property <[CardItem]> recent-searches;
+    callback search-opened(string, string);
+    callback remove-recent(string, string);
+    callback clear-recents();
     in-out property <string> grid-title;
     in-out property <[CardItem]> grid-items;
     in-out property <string> greeting;
@@ -300,6 +305,11 @@ export component App inherits Window {
                     query: root.search-query;
                     play-track(uri) => { root.play-track(uri); }
                     shelves: root.search-shelves;
+                    top: root.search-top;
+                    recents: root.recent-searches;
+                    search-opened(id, kind) => { root.search-opened(id, kind); }
+                    remove-recent(id, kind) => { root.remove-recent(id, kind); }
+                    clear-recents => { root.clear-recents(); }
                     open(id, kind) => { root.open-card(id, kind); }
                     play(id, kind) => { root.play-card(id, kind); }
                     show-all(title) => { root.navigate("grid", title); }
