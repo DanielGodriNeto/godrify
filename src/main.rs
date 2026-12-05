@@ -1406,7 +1406,7 @@ fn load_feed(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: 
 }
 
 fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, id: &str, epoch: u64) {
-    let album = match spotify::album(sp, id) {
+    let album = match spotify::album(sp, id, || LOAD_GEN.load(Ordering::Relaxed) != epoch) {
         Ok(a) => a,
         Err(e) => return set_status(ui, format!("Couldn't load album: {e}")),
     };
@@ -1415,7 +1415,7 @@ fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
         if LOAD_GEN.load(Ordering::Relaxed) != epoch {
             return;
         }
-        let songs = album.rows.len();
+        let songs = album.total.max(album.rows.len());
         let total_ms: u64 = album.rows.iter().map(|r| r.duration_ms).sum();
         add_tracks(&app, to_items(album.rows, false));
         app.set_status("".into());

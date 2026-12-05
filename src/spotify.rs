@@ -48,6 +48,8 @@ pub struct ArtistRow {
 }
 
 pub struct AlbumData {
+    /// `tracks.total` do album (pode passar de rows.len() se passar do limite de paginas).
+    pub total: usize,
     pub name: String,
     pub artist: String,
     pub year: String,
@@ -718,12 +720,22 @@ fn year_of(v: &serde_json::Value) -> String {
     v["release_date"].as_str().unwrap_or_default().chars().take(4).collect()
 }
 
-/// Album com suas faixas (ate 50; albuns maiores ficam cortados).
-/// ponytail: sem paginar `albums/{id}/tracks`; paginar se algum album passar de 50 faixas.
-pub fn album(sp: &AuthCodePkceSpotify, id: &str) -> Result<AlbumData, String> {
-    let v = get_json(sp, &format!("albums/{id}"), &[])?;
-    let (name, artist) = (v["name"].as_str().unwrap_or_default(), v["artists"][0]["name"].as_str().unwrap_or_default());
-    let rows = v["tracks"]["items"]
+const ALBUM_TRACKS_PAGE: usize = 50;
+const ALBUM_MAX_PAGES: usize = 10;
+
+/// Total de faixas do album (`tracks.total`) a partir de uma pagina; 0 se ausente.
+pub fn tracks_total(page: &serde_json::Value) -> usize {
+    page["total"].as_u64().unwrap_or(0) as usize
+}
+
+/// Offset da proxima pagina de faixas, ou None se acabou (`offset` = inicio desta pagina).
+pub fn next_track_offset(page: &serde_json::Value, offset: usize) -> Option<usize> {
+    let next = offset + page["items"].as_array().map_or(0, Vec::len);
+    (next > offset && next < tracks_total(page)).then_some(next)
+}
+
+fn album_rows(items: &serde_json::Value, name: &str, artist: &str, id: &str) -> Vec<TrackRow> {
+    items
         .as_array()
         .into_iter()
         .flatten()
@@ -741,10 +753,36 @@ pub fn album(sp: &AuthCodePkceSpotify, id: &str) -> Result<AlbumData, String> {
                 added: String::new(),
             })
         })
-        .collect();
+        .collect()
+}
+
+/// Album com todas as faixas (a primeira pagina vem em `albums/{id}`; o resto, ate ALBUM_MAX_PAGES paginas de 50).
+/// `stale` e consultado antes de cada pagina extra para abortar se a vista mudou.
+pub fn album(sp: &AuthCodePkceSpotify, id: &str, stale: impl Fn() -> bool) -> Result<AlbumData, String> {
+    let v = get_json(sp, &format!("albums/{id}"), &[])?;
+    let (name, artist) = (v["name"].as_str().unwrap_or_default(), v["artists"][0]["name"].as_str().unwrap_or_default());
+    let mut rows = album_rows(&v["tracks"]["items"], name, artist, id);
+    let total = tracks_total(&v["tracks"]);
+    let (mut page, mut offset) = (v["tracks"].clone(), 0);
+    for _ in 1..ALBUM_MAX_PAGES {
+        let Some(next) = next_track_offset(&page, offset) else { break };
+        if stale() {
+            break;
+        }
+        // Pagina extra falhou (ex.: 429): fica com o que ja carregou.
+        page = match get_json(sp, &format!("albums/{id}/tracks"), &[("limit", &ALBUM_TRACKS_PAGE.to_string()), ("offset", &next.to_string())]) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("album {id}: page at {next} failed: {e}");
+                break;
+            }
+        };
+        rows.extend(album_rows(&page["items"], name, artist, id));
+        offset = next;
+    }
     let date_long = long_date(v["release_date"].as_str().unwrap_or_default());
     let copyrights = v["copyrights"].as_array().into_iter().flatten().filter_map(|c| copyright_line(c["type"].as_str()?, c["text"].as_str()?)).collect();
-    Ok(AlbumData { name: name.to_owned(), artist: artist.to_owned(), year: year_of(&v), date_long, copyrights, cover_url: pick_large(json_images(&v["images"])), rows })
+    Ok(AlbumData { name: name.to_owned(), artist: artist.to_owned(), year: year_of(&v), date_long, copyrights, cover_url: pick_large(json_images(&v["images"])), rows, total })
 }
 
 pub fn artist(sp: &AuthCodePkceSpotify, id: &str) -> Result<ArtistData, String> {
@@ -818,6 +856,18 @@ fn album_from_json(a: &serde_json::Value) -> Option<AlbumRow> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn track_paging_reads_total_and_next_offset() {
+        let items: Vec<_> = (0..50).map(|i| json!({"name": format!("t{i}")})).collect();
+        let page = json!({"total": 120, "items": items});
+        assert_eq!(tracks_total(&page), 120);
+        assert_eq!(next_track_offset(&page, 0), Some(50));
+        assert_eq!(next_track_offset(&page, 50), Some(100));
+        assert_eq!(next_track_offset(&json!({"total": 50, "items": page["items"]}), 0), None);
+        assert_eq!(next_track_offset(&json!({"total": 120, "items": []}), 100), None);
+        assert_eq!(tracks_total(&json!({})), 0);
+    }
 
     #[test]
     fn parse_search_maps_each_category_and_skips_nulls() {
