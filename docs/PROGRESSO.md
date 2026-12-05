@@ -20,6 +20,14 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 ## Fila (prioridade de cima para baixo)
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
+- [ ] F1 Atalhos de teclado: espaço play/pause, Ctrl+←/→ prev/next, Shift+←/→ seek, Ctrl+L foco na busca, Alt+Shift+B like (local, S)
+- [ ] F2 Busca com categorias: álbuns, artistas, playlists além de faixas (spotify.rs:285, main.rs:838) (M)
+- [ ] F3 Menu de contexto completo sem escopo novo: adicionar à fila, ir para álbum/artista, compartilhar (copiar link) (main.rs:301-342) (S)
+- [ ] F4 Biblioteca: filtros (Playlists/Artistas/Álbuns), ordenar, buscar na biblioteca, lista/grade (ui/sidebar.slint) (M)
+- [ ] F5 Painel direito "Tocando agora": capa, artista com bio/seguidores, próximos da fila (ui/rightpanel.slint) (M)
+- [ ] F6 Página de artista: discografia por tipo (álbuns/singles/compilações) (main.rs:720) (M)
+- [ ] F7 Vista "Tocadas recentemente" e "Mais ouvidas" completas (S)
+- [ ] F8 Mini player / janela compacta (M)
 - [ ] Limpeza: unificar `Chip` (home/sidebar) e `PlayButton` (playerbar/tracklist); extrair `match cmd` do `worker` (`src/main.rs:500`); device type sem `format!("{:?}")`
 
 ## Feito
@@ -37,5 +45,7 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - [x] Mapa do projeto: docs/MAPA.md + codegraph (2026-12-05)
 
 ## Bloqueios
+- Precisam de escopos OAuth novos (novo login seu) e escrevem nos seus dados: editar playlists (criar, adicionar/remover, reordenar, arrastar), seguir artistas/playlists, remover da biblioteca. Esperando ok.
+- Impossível pela Web API: letras, atividade de amigos, estatísticas, local files, vídeo/cinema.
 - Teste de tocar de verdade e checagem visual [H]: mexem no Spotify oficial do usuário (corta a música). Esperando ok.
 - verify.ps1 (Antigravity) quebrado: linha 13 (aviso do git vira erro) e linha 39 (aspas do diff no PS 5.1). Esperando ok para corrigir; revisor Claude cobre.
