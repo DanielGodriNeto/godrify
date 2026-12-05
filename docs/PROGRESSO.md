@@ -20,7 +20,6 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 ## Fila (prioridade de cima para baixo)
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
-- [ ] F3 Menu de contexto completo sem escopo novo: adicionar à fila, ir para álbum/artista, compartilhar (copiar link) (main.rs:301-342) (S)
 - [ ] F4 Biblioteca: filtros (Playlists/Artistas/Álbuns), ordenar, buscar na biblioteca, lista/grade (ui/sidebar.slint) (M)
 - [ ] F5 Painel direito "Tocando agora": capa, artista com bio/seguidores, próximos da fila (ui/rightpanel.slint) (M)
 - [ ] F6 Página de artista: discografia por tipo (álbuns/singles/compilações) (main.rs:720) (M)
@@ -28,6 +27,7 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - [ ] F8 Mini player / janela compacta (M)
 
 ## Feito
+- [x] F3 Menu de contexto: já tinha fila, ir para artista/álbum, curtir, copiar link; adicionado share_url + teste (2026-12-05). Submenu "Compartilhar" de verdade ficou de fora
 - [x] F2 Busca com categorias (músicas, artistas, álbuns, playlists) + chips de filtro; hook GODRIFY_VIEW=search:<q> (870b0e6, 2026-12-05). Falta: clique no card e play não testados
 - [x] F1 Atalhos: espaço, Ctrl/Shift/Alt+setas, Alt+Shift+B, Ctrl+S/R/L/K; hooks GODRIFY_KEYS e GODRIFY_DRYRUN (b290b99, 2026-12-05). Falta: Ctrl+letra em teclado real
 - [x] Limpeza: Chip/PlayButton em shared.slint, worker em handle_cmd, device_kind sem Debug (2d03486, ef7084e, 2026-12-05)
