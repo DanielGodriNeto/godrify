@@ -20,11 +20,12 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 ## Fila (prioridade de cima para baixo)
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
-- [ ] F6 Página de artista: discografia por tipo (álbuns/singles/compilações) (main.rs:720) (M)
+- [ ] F6b "Mostrar tudo": vista em grade para prateleiras (Home, busca, discografia); hoje uma linha só e o resto fica inalcançável (M)
 - [ ] F7 Vista "Tocadas recentemente" e "Mais ouvidas" completas (S)
 - [ ] F8 Mini player / janela compacta (M)
 
 ## Feito
+- [x] F6 Discografia: chips Populares/Álbuns/Singles e EPs/Compilações; Populares sem edições repetidas; paginação 10x6 (2026-12-05). EP = single com 4+ faixas (palpite)
 - [x] F5 Painel "Tocando agora": capa, artista (seguidores, sem bio/ouvintes mensais: fora da API), próximos 3 da fila; hook GODRIFY_RIGHTPANEL=1|seed (2026-12-05). Falta: ver com música tocando
 - [x] F4 Biblioteca: chips Playlists/Álbuns, busca, ordenar (Recentes/A-Z/Criador), álbuns salvos; src/library.rs com testes (2026-12-05). Fora: chip Artistas (escopo user-follow-read), "Adicionados recentemente", grade
 - [x] F3 Menu de contexto: já tinha fila, ir para artista/álbum, curtir, copiar link; adicionado share_url + teste (2026-12-05). Submenu "Compartilhar" de verdade ficou de fora
