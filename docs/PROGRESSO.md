@@ -22,13 +22,14 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
 
-- [ ] F12 Álbum: rodapé com data, gravadora e copyright (já vêm na API); artista: chip "Appears on" (include_groups) (M)
+- [ ] Fix: álbum só carrega 50 faixas; com mais, "N songs, X min" fica errado (usar tracks.total ou paginar) (S)
 - [ ] F13 Biblioteca: sidebar recolhida (~72px) e modos lista/compacto/grade (F4 deixou a grade de fora) (M)
 - [ ] F14 Player em tela cheia: capa grande, cor dominante já existente, controles e fila curta; só UI mais play/seek (M)
 - [ ] F15 Atalhos: modal "Keyboard shortcuts" (Ctrl+/ ou menu) listando os atalhos do F1 (S)
 - [ ] F16 Podcasts: chip "Shows" na biblioteca (GET /me/shows, user-library-read) + página do show com episódios e tocar episódio (L)
 
 ## Feito
+- [x] F12 Álbum: rodapé com data longa e copyright, "N songs, X min Y sec"; artista: chip "Appears on" buscado só ao clicar (2 páginas); hook GODRIFY_LISTSCROLL (0a43949, 2026-12-05). Falta: ver Appears on com dados reais (API deu 429)
 - [x] Fix: capas na lista Songs da busca (SongRow não tinha Image; capas agora pedidas e aplicadas) (ce9dd87, 2026-12-05)
 - [x] F11 Busca: card Top result (só em All) e buscas recentes locais em %LOCALAPPDATA%/godrify (teto 10 itens e 64 KB); src/search.rs; hook GODRIFY_RECENTS=seed (a7baad0, 2026-12-05). Falta: hover/×/limpar reais
 - [x] F10 Volume: ícone por nível, mudo/restaurar, roda ±5 no slider; src/volume.rs; hook GODRIFY_VOLUME (b6e4075, 2026-12-05). Falta: roda e clique reais
