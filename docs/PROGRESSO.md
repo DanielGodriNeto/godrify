@@ -7,8 +7,8 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - O orquestrador só organiza. Subagentes leem, implementam e revisam.
 - Referência visual e medidas: `../godrify-ref/` (fora do repo, nunca commitar). Só medidas e cores, nunca código, CSS ou assets do Spotify.
 - Stealth sempre (ver CLAUDE.md). Uma instância do app por vez. Antes de rodar: `Get-Process godrify | Stop-Process -Force` (a porta 8888 fica presa).
-- Screenshot: `$env:GODRIFY_SNAPSHOT="<png>"` + stealth-run -Desktop; o app salva e sai (saída 1356x1200 no desktop oculto).
-- Tamanho do screenshot: no -Desktop a janela fica 904x900 lógicos (escala 1.5, PNG 1356 px), GODRIFY_SIZE só muda a altura. Comparar medidas sabendo disso.
+- Screenshot: `$env:GODRIFY_SNAPSHOT="<png>"` + stealth-run -Desktop; o app salva e sai (saída 1920x1200 no desktop oculto).
+- Tamanho do screenshot: desde ac5c39f a janela ocupa 1280x800 lógicos no -Desktop (escala 1.5, PNG 1920x1200). Antes ficava presa na largura mínima (1356 px) por causa do max-width da busca no topo; screenshots antigos não são comparáveis em largura.
 - Vista no screenshot: `$env:GODRIFY_VIEW="liked"` (ou `album:<id>`, `playlist:<id>`, `artist:<id>`) abre essa vista logo após o início, antes do print (`open_test_view`, src/main.rs).
 - Conferência cruzada: `~/.claude/scripts/verify.ps1 -Requirements "..." -Repo . -GateOutput "..."` ANTES do commit (lê `git diff HEAD`).
 - Gate: build oculto passa, screenshot por PrintWindow comparado com a referência, revisor sem contexto aprova.
@@ -22,10 +22,10 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
 
-- [ ] F13 Biblioteca: sidebar recolhida (~72px) e modos lista/compacto/grade (F4 deixou a grade de fora) (M)
 - [ ] F16 Podcasts: chip "Shows" na biblioteca (GET /me/shows, user-library-read) + página do show com episódios e tocar episódio (L)
 
 ## Feito
+- [x] F13 Biblioteca: recolher para 72px (ícone do topo), modos lista/compacto/grade (ícone ao lado de Recents); hooks GODRIFY_LIBVIEW/LIBCOLLAPSED/LIBSEED (só com DRYRUN); fix: janela não fica mais presa na largura mínima (ac5c39f, 2026-12-05). Falta: cliques reais, capas redondas de artista, filtro ativo invisível quando recolhida, modo não persiste
 - [x] Fix: álbum pagina faixas além de 50 (até 10 páginas, total do tracks.total); página extra com erro fica com o parcial (2d65874, 2026-12-05)
 - [x] F14 Player em tela cheia (overlay na janela, não fullscreen do SO): cor da capa, capa grande, título, "Playing from", controles, progresso, volume; Esc/minimizar fecham; hook GODRIFY_FULLSCREEN=1 (0ca885e, 2026-12-05). Falta: cliques reais; Esc depende do foco
 - [x] F15 Modal "Keyboard shortcuts" (Ctrl+/, Esc/×/fundo fecham, atalhos globais bloqueados enquanto aberto); lista única em ui/shortcuts.slint (9fed96f, 2026-12-05). Falta: Ctrl+/ em teclado ABNT2
