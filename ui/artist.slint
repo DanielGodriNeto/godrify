@@ -1,8 +1,8 @@
 import { Theme, TitleFit } from "theme.slint";
 import { Panel } from "panel.slint";
 import { TrackItem, TrackRow } from "tracklist.slint";
-import { PlayButton } from "shared.slint";
-import { CardItem, ShelfSection } from "home.slint";
+import { Chip, PlayButton } from "shared.slint";
+import { CardItem, ShelfCard } from "home.slint";
 
 export component ArtistView inherits Panel {
     in property <string> name;
@@ -18,11 +18,16 @@ export component ArtistView inherits Panel {
     callback play-track(string);
     callback open-album(string);
     callback play-album(string);
+    in property <int> filter;
+    // Desloca a pagina (px, so para testes por variavel de ambiente).
+    in property <float> scroll;
+    callback filter-selected(int);
     property <bool> expanded;
     property <int> shown: root.expanded ? 10 : 5;
     property <length> banner-h: 340px;
 
     Flickable {
+        content-y: -root.scroll * 1px;
         width: root.width;
         height: root.height;
         content-height: page.preferred-height;
@@ -111,15 +116,51 @@ export component ArtistView inherits Panel {
                 }
                 more-area := TouchArea { clicked => { root.expanded = !root.expanded; } }
             }
-            if root.albums.length > 0 : VerticalLayout {
+            Rectangle {
+                height: 48px;
+                Text {
+                    x: 24px;
+                    text: @tr("Discography");
+                    color: Theme.text;
+                    font-size: Theme.font-title-small;
+                    font-weight: Theme.font-weight-bold;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                height: 32px;
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 8px;
+                alignment: start;
+                for name[i] in [@tr("Popular releases"), @tr("Albums"), @tr("Singles and EPs"), @tr("Compilations")] : Chip {
+                    label: name;
+                    selected: root.filter == i;
+                    clicked => { root.filter-selected(i); }
+                }
+            }
+            disco := VerticalLayout {
                 padding-left: 24px;
                 padding-right: 24px;
                 padding-top: 16px;
                 padding-bottom: 32px;
-                ShelfSection {
-                    shelf: { title: @tr("Discography"), items: root.albums };
-                    item-open(id, kind) => { root.open-album(id); }
-                    item-play(id, kind) => { root.play-album(id); }
+                // Uma fileira so: tantos cards de ~180px quanto couberem.
+                property <int> fit: Math.max(1, Math.floor((self.width - 48px) / 180px));
+                property <length> card-w: (self.width - 48px) / self.fit;
+                Rectangle {
+                    height: disco.card-w + 78px;
+                    clip: true;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 0px;
+                        for item[i] in root.albums : ShelfCard {
+                            visible: i < disco.fit;
+                            card-w: i < disco.fit ? disco.card-w : 0px;
+                            item: item;
+                            activated => { root.open-album(item.id); }
+                            played => { root.play-album(item.id); }
+                        }
+                    }
                 }
             }
         }

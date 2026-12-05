@@ -51,12 +51,93 @@ pub struct AlbumData {
     pub rows: Vec<TrackRow>,
 }
 
+#[derive(Clone)]
 pub struct AlbumRow {
     pub id: String,
     pub name: String,
     pub year: String,
-    pub kind: String,
+    /// `release_date` crua (YYYY, YYYY-MM ou YYYY-MM-DD): ordena como texto.
+    pub date: String,
+    /// `album_group` (album, single, compilation); cai em `album_type` quando a API nao manda.
+    pub group: String,
+    pub tracks: u32,
     pub cover_url: String,
+}
+
+impl AlbumRow {
+    /// Rotulo do app oficial. A API nao tem tipo EP: single com 4+ faixas conta como EP.
+    pub fn label(&self) -> &'static str {
+        match self.group.as_str() {
+            "single" if self.tracks >= 4 => "EP",
+            "single" => "Single",
+            "compilation" => "Compilation",
+            _ => "Album",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DiscoFilter {
+    Popular,
+    Albums,
+    Singles,
+    Compilations,
+}
+
+impl DiscoFilter {
+    pub fn from_index(i: i32) -> Self {
+        match i {
+            1 => Self::Albums,
+            2 => Self::Singles,
+            3 => Self::Compilations,
+            _ => Self::Popular,
+        }
+    }
+}
+
+const POPULAR_MAX: usize = 10;
+
+fn newest_first(rows: &[AlbumRow], group: &str) -> Vec<AlbumRow> {
+    let mut out: Vec<AlbumRow> = rows.iter().filter(|r| r.group == group).cloned().collect();
+    out.sort_by(|a, b| b.date.cmp(&a.date));
+    out
+}
+
+/// Titulo sem prefixo "Artista | " e sem sufixos de edicao: minusculo, cortado no primeiro " (", " [" ou " - ".
+fn base_title(name: &str) -> String {
+    let lower = name.to_lowercase();
+    let lower = lower.rsplit(" | ").next().unwrap_or(&lower);
+    let cut = [" (", " [", " - "].iter().filter_map(|m| lower.find(m)).min().unwrap_or(lower.len());
+    lower[..cut].trim().to_owned()
+}
+
+/// Cards da fileira para o chip escolhido.
+/// ponytail: "Popular releases" nao tem ranking real na API (nao ha popularidade de album);
+/// aproximamos: lancamento mais recente, depois albuns, depois singles, ate 10, sem repetir.
+pub fn disco_select(rows: &[AlbumRow], filter: DiscoFilter) -> Vec<AlbumRow> {
+    match filter {
+        DiscoFilter::Albums => newest_first(rows, "album"),
+        DiscoFilter::Singles => newest_first(rows, "single"),
+        DiscoFilter::Compilations => newest_first(rows, "compilation"),
+        DiscoFilter::Popular => {
+            let mut all: Vec<AlbumRow> = rows.to_vec();
+            all.sort_by(|a, b| b.date.cmp(&a.date));
+            let mut ordered: Vec<AlbumRow> = all.first().cloned().into_iter().collect();
+            ordered.extend(newest_first(rows, "album"));
+            ordered.extend(newest_first(rows, "single"));
+            let mut out: Vec<AlbumRow> = Vec::new();
+            for r in ordered {
+                // Mesma obra (edicoes): fica na posicao da primeira, com a edicao mais antiga.
+                match out.iter_mut().find(|o| base_title(&o.name) == base_title(&r.name)) {
+                    Some(o) if r.date < o.date => *o = r,
+                    Some(_) => {}
+                    None => out.push(r),
+                }
+            }
+            out.truncate(POPULAR_MAX);
+            out
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -591,9 +672,25 @@ pub fn artist_top_tracks(sp: &AuthCodePkceSpotify, id: &str, name: &str) -> Vec<
     if mine.is_empty() { others } else { mine }
 }
 
+/// Uma chamada por pagina com include_groups=album,single,compilation (sem appears_on).
+/// A API recusa limit=50 neste app (400); o maximo aceito e 10, entao pagina ate `PAGES` vezes.
+const ALBUM_PAGE: usize = 10;
+const ALBUM_PAGES: usize = 6;
+
 pub fn artist_albums(sp: &AuthCodePkceSpotify, id: &str) -> Vec<AlbumRow> {
-    let v = get_json(sp, &format!("artists/{id}/albums"), &[("include_groups", "album,single"), ("limit", "10")]).unwrap_or_default();
-    v["items"].as_array().into_iter().flatten().filter_map(album_from_json).collect()
+    let mut out = Vec::new();
+    for page in 0..ALBUM_PAGES {
+        let offset = (page * ALBUM_PAGE).to_string();
+        let params = [("include_groups", "album,single,compilation"), ("limit", "10"), ("offset", offset.as_str())];
+        let Ok(v) = get_json(sp, &format!("artists/{id}/albums"), &params) else { break };
+        let items: Vec<AlbumRow> = v["items"].as_array().into_iter().flatten().filter_map(album_from_json).collect();
+        out.extend(items);
+        // A API pode devolver menos de 10 numa pagina cheia (itens indisponiveis): so `next` vale.
+        if !v["next"].is_string() {
+            break;
+        }
+    }
+    out
 }
 
 fn album_from_json(a: &serde_json::Value) -> Option<AlbumRow> {
@@ -601,7 +698,9 @@ fn album_from_json(a: &serde_json::Value) -> Option<AlbumRow> {
         id: a["id"].as_str()?.to_owned(),
         name: a["name"].as_str()?.to_owned(),
         year: year_of(a),
-        kind: a["album_type"].as_str().unwrap_or("album").to_owned(),
+        date: a["release_date"].as_str().unwrap_or_default().to_owned(),
+        group: a["album_group"].as_str().or(a["album_type"].as_str()).unwrap_or("album").to_owned(),
+        tracks: a["total_tracks"].as_u64().unwrap_or(0) as u32,
         cover_url: pick_large(json_images(&a["images"])),
     })
 }
@@ -622,7 +721,7 @@ mod tests {
         let d = parse_search(&v);
         assert_eq!(d.tracks.len(), 1);
         assert_eq!((d.artists.len(), d.artists[0].cover_url.as_str()), (1, "u"));
-        assert_eq!((d.albums[0].year.as_str(), d.albums[0].kind.as_str()), ("2020", "single"));
+        assert_eq!((d.albums[0].year.as_str(), d.albums[0].group.as_str()), ("2020", "single"));
         assert_eq!((d.playlists.len(), d.playlists[0].owner.as_str(), d.playlists[0].total), (1, "Owner", 7));
     }
 
@@ -630,5 +729,56 @@ mod tests {
     fn parse_search_tolerates_missing_categories() {
         let d = parse_search(&json!({}));
         assert!(d.tracks.is_empty() && d.artists.is_empty() && d.albums.is_empty() && d.playlists.is_empty());
+    }
+
+    fn alb(id: &str, date: &str, group: &str, tracks: u32) -> AlbumRow {
+        AlbumRow { id: id.into(), name: id.into(), year: date[..4].into(), date: date.into(), group: group.into(), tracks, cover_url: String::new() }
+    }
+
+    fn ids(rows: &[AlbumRow]) -> Vec<&str> {
+        rows.iter().map(|r| r.id.as_str()).collect()
+    }
+
+    #[test]
+    fn disco_split_by_group_newest_first() {
+        let rows = [alb("a1", "2001-03-01", "album", 10), alb("s1", "2010", "single", 1), alb("a2", "2013-05-17", "album", 13), alb("c1", "2008-01-01", "compilation", 20)];
+        assert_eq!(ids(&disco_select(&rows, DiscoFilter::Albums)), ["a2", "a1"]);
+        assert_eq!(ids(&disco_select(&rows, DiscoFilter::Singles)), ["s1"]);
+        assert_eq!(ids(&disco_select(&rows, DiscoFilter::Compilations)), ["c1"]);
+    }
+
+    #[test]
+    fn popular_is_latest_then_albums_then_singles_without_dupes_max_10() {
+        let rows = [alb("a1", "2001", "album", 10), alb("s_new", "2020", "single", 1), alb("a2", "2013", "album", 13), alb("s_old", "2005", "single", 1)];
+        assert_eq!(ids(&disco_select(&rows, DiscoFilter::Popular)), ["s_new", "a2", "a1", "s_old"]);
+        let many: Vec<AlbumRow> = (0..30).map(|i| alb(&format!("a{i}"), &format!("{}", 1980 + i), "album", 8)).collect();
+        assert_eq!(disco_select(&many, DiscoFilter::Popular).len(), 10);
+        assert!(disco_select(&[], DiscoFilter::Popular).is_empty());
+    }
+
+    #[test]
+    fn popular_dedupes_editions_keeping_original_but_albums_chip_lists_all() {
+        let mut ram10 = alb("ram10", "2023-05-12", "album", 13);
+        ram10.name = "Random Access Memories (10th Anniversary Edition)".into();
+        let mut ram = alb("ram", "2013-05-17", "album", 13);
+        ram.name = "Random Access Memories".into();
+        let mut drumless = alb("drumless", "2023-11-17", "album", 9);
+        drumless.name = "Random Access Memories (Drumless Edition)".into();
+        let mut hum = alb("hum", "2005", "single", 1);
+        hum.name = "Human After All - Edit".into();
+        let mut prefixed = alb("prefixed", "2023-06-01", "album", 13);
+        prefixed.name = "Daft Punk | Random Access Memories (Deluxe)".into();
+        let rows = [ram10, ram, drumless, hum, prefixed];
+        assert_eq!(ids(&disco_select(&rows, DiscoFilter::Popular)), ["ram", "hum"]);
+        assert_eq!(disco_select(&rows, DiscoFilter::Albums).len(), 4);
+    }
+
+    #[test]
+    fn label_marks_ep_and_filter_index_defaults_to_popular() {
+        assert_eq!(alb("x", "2020", "single", 5).label(), "EP");
+        assert_eq!(alb("x", "2020", "single", 2).label(), "Single");
+        assert_eq!(alb("x", "2020", "compilation", 9).label(), "Compilation");
+        assert_eq!(DiscoFilter::from_index(2), DiscoFilter::Singles);
+        assert_eq!(DiscoFilter::from_index(99), DiscoFilter::Popular);
     }
 }

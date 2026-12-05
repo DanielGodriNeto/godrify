@@ -112,6 +112,8 @@ thread_local! {
     static ARTISTS: Indexed<CardItem> = Indexed::default();
     static POPULAR: Indexed<TrackItem> = Indexed::default();
     static DISCO: Indexed<CardItem> = Indexed::default();
+    /// Todos os lancamentos do artista aberto; DISCO e o recorte do chip escolhido.
+    static DISCO_ALL: RefCell<Vec<spotify::AlbumRow>> = const { RefCell::new(Vec::new()) };
     static FOUND_ARTISTS: Indexed<CardItem> = Indexed::default();
     static FOUND_ALBUMS: Indexed<CardItem> = Indexed::default();
     static FOUND_PLAYLISTS: Indexed<CardItem> = Indexed::default();
@@ -187,6 +189,13 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let (w, c) = (weak.clone(), covers.clone());
+    app.on_disco_filter_selected(move |i| {
+        let Some(app) = w.upgrade() else { return };
+        app.set_disco_filter(i);
+        show_disco(&app, &c);
+    });
+
     // Callbacks da UI so enviam comandos; o trabalho de rede roda em outra thread.
     let t = tx.clone();
     app.on_play_track(move |uri| { let _ = t.send(Cmd::Play(uri.to_string())); });
@@ -247,6 +256,10 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
     app.window().set_size(slint::LogicalSize::new(w, h));
     open_test_view(app, tx);
     open_test_library(app);
+    if let Ok(i) = std::env::var("GODRIFY_DISCO") {
+        app.set_disco_filter(i.parse().unwrap_or(0));
+    }
+    app.set_artist_scroll(std::env::var("GODRIFY_SCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
     match std::env::var("GODRIFY_RIGHTPANEL").as_deref() {
         Ok("seed") => seed_npv(app),
         Ok(_) => {
@@ -595,6 +608,8 @@ fn open_artist(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     let epoch = LOAD_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     POPULAR.with(|m| m.reset(Vec::new()));
     DISCO.with(|m| m.reset(Vec::new()));
+    DISCO_ALL.with(|d| d.borrow_mut().clear());
+    app.set_disco_filter(0);
     app.set_artist_name("".into());
     app.set_artist_followers("".into());
     app.set_artist_cover(Image::default());
@@ -1038,7 +1053,7 @@ fn thousands(n: u64) -> String {
 }
 
 fn album_card(a: spotify::AlbumRow) -> CardItem {
-    let kind = if a.kind == "single" { "Single" } else { "Album" };
+    let kind = a.label();
     CardItem {
         id: a.id.into(),
         kind: "album".into(),
@@ -1069,13 +1084,21 @@ fn load_artist(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers
         app.set_artist_name(data.name.into());
         app.set_artist_followers(data.followers.map(|n| format!("{} followers", thousands(n))).unwrap_or_default().into());
         app.set_artist_cover_url(data.cover_url.as_str().into());
-        let cards: Vec<CardItem> = albums.into_iter().map(album_card).collect();
-        let urls: Vec<String> = cards.iter().map(|c| c.cover_url.to_string()).chain(top.iter().map(|r| r.cover_url.clone())).collect();
+        let urls: Vec<String> = top.iter().map(|r| r.cover_url.clone()).collect();
         POPULAR.with(|m| m.reset(to_items(top, false)));
-        DISCO.with(|m| m.reset(cards));
+        DISCO_ALL.with(|d| *d.borrow_mut() = albums);
+        show_disco(&app, &covers);
         covers.request(&data.cover_url);
         urls.iter().for_each(|u| covers.request(u));
     });
+}
+
+/// Refaz a fileira da discografia para o chip atual (`disco-filter`) e pede as capas (o cache de capas responde rapido).
+fn show_disco(app: &App, covers: &Covers) {
+    let filter = spotify::DiscoFilter::from_index(app.get_disco_filter());
+    let cards: Vec<CardItem> = DISCO_ALL.with(|d| spotify::disco_select(&d.borrow(), filter)).into_iter().map(album_card).collect();
+    cards.iter().for_each(|c| covers.request(&c.cover_url));
+    DISCO.with(|m| m.reset(cards));
 }
 
 fn load_playlists(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers) {
