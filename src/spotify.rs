@@ -3,7 +3,7 @@
 use rspotify::{
     AuthCodePkceSpotify, Config, Credentials, OAuth,
     model::{
-        AlbumId, ArtistId, FullTrack, Image, LibraryId, Offset, PlayContextId, PlayableId, PlayableItem, PlaylistId, RepeatState, SearchResult,
+        AlbumId, ArtistId, DeviceType, FullTrack, Image, LibraryId, Offset, PlayContextId, PlayableId, PlayableItem, PlaylistId, RepeatState, SearchResult,
         SearchType, TrackId,
     },
     prelude::*,
@@ -296,7 +296,7 @@ pub fn device_id(sp: &AuthCodePkceSpotify) -> Option<String> {
     devices
         .iter()
         .find(|d| d.is_active)
-        .or_else(|| devices.iter().find(|d| format!("{:?}", d._type) == "Computer"))
+        .or_else(|| devices.iter().find(|d| d._type == DeviceType::Computer))
         .and_then(|d| d.id.clone())
 }
 
@@ -350,13 +350,23 @@ pub fn enqueue(sp: &AuthCodePkceSpotify, dev: Option<&str>, uri: &str) -> Result
     sp.add_item_to_queue(track_id(uri)?, dev).map_err(player_err)
 }
 
+/// Tipo de dispositivo como a UI espera (so Computer/Smartphone/Tablet mudam o icone).
+fn device_kind(t: &DeviceType) -> &'static str {
+    match t {
+        DeviceType::Computer => "Computer",
+        DeviceType::Smartphone => "Smartphone",
+        DeviceType::Tablet => "Tablet",
+        _ => "Other",
+    }
+}
+
 /// Dispositivos Connect disponiveis, o ativo primeiro.
 pub fn devices(sp: &AuthCodePkceSpotify) -> Result<Vec<DeviceRow>, String> {
     let mut rows: Vec<DeviceRow> = sp
         .device()
         .map_err(|e| e.to_string())?
         .into_iter()
-        .filter_map(|d| Some(DeviceRow { id: d.id?, name: d.name, kind: format!("{:?}", d._type), active: d.is_active }))
+        .filter_map(|d| Some(DeviceRow { id: d.id?, name: d.name, kind: device_kind(&d._type).to_owned(), active: d.is_active }))
         .collect();
     rows.sort_by_key(|d| !d.active);
     Ok(rows)

@@ -574,6 +574,88 @@ fn poll_wait(deadline: Instant, now: Instant) -> Duration {
     deadline.saturating_duration_since(now)
 }
 
+#[derive(Default)]
+struct WorkerState {
+    playing: bool,
+    last_uri: String,
+    liked: bool,
+    refresh_devices: bool,
+    dev: Option<String>,
+}
+
+/// Executa um comando da UI e devolve o resultado e o atraso ate o proximo poll.
+fn handle_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, covers: &Covers, st: &mut WorkerState, cmd: Cmd) -> (Result<(), String>, Duration) {
+    let mut delay = POLL_AFTER_CMD;
+    let r = match cmd {
+        Cmd::Transfer(id) => {
+            delay = POLL_AFTER_TRANSFER;
+            st.refresh_devices = true;
+            st.dev = None;
+            spotify::transfer(sp, &id)
+        }
+        Cmd::Like(uri, like) => {
+            let r = spotify::set_liked(sp, &uri, like);
+            if r.is_ok() && uri == st.last_uri { st.liked = like; }
+            r
+        }
+        Cmd::Shuffle(on) => spotify::set_shuffle(sp, on),
+        Cmd::Repeat(m) => spotify::set_repeat(sp, m),
+        Cmd::Devices => load_devices(sp, ui),
+        Cmd::CheckLiked(uri) => {
+            if let Some(liked) = spotify::is_liked(sp, &uri) {
+                let _ = ui.upgrade_in_event_loop(move |_| mark_menu_liked(&uri, liked));
+            }
+            Ok(())
+        }
+        Cmd::Search(q) => {
+            run_search(sp, ui, q);
+            Ok(())
+        }
+        Cmd::Queue => {
+            load_queue(sp, ui, covers);
+            Ok(())
+        }
+        Cmd::Load(..) | Cmd::LoadAlbum(..) | Cmd::LoadArtist(..) => {
+            spawn_load(sp, ui, covers, cmd);
+            Ok(())
+        }
+        cmd => playback_cmd(sp, ui, covers, st, cmd),
+    };
+    (r, delay)
+}
+
+/// Carregamentos de lista em thread propria, para nao travar o poll.
+fn spawn_load(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, covers: &Covers, cmd: Cmd) {
+    let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
+    thread::spawn(move || match cmd {
+        Cmd::Load(id, epoch) => load_tracks(&sp, &ui, &covers, &id, epoch),
+        Cmd::LoadAlbum(id, epoch) => load_album(&sp, &ui, &covers, &id, epoch),
+        Cmd::LoadArtist(id, epoch) => load_artist(&sp, &ui, &covers, &id, epoch),
+        _ => {}
+    });
+}
+
+/// Comandos de reproducao: precisam de um dispositivo (cache + nova tentativa em with_device).
+fn playback_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, covers: &Covers, st: &mut WorkerState, cmd: Cmd) -> Result<(), String> {
+    let playing = st.playing;
+    let dev = &mut st.dev;
+    match cmd {
+        Cmd::PlayUris(uris, start) => with_device(sp, dev, |d| spotify::play_uris(sp, d, &uris, &start)),
+        Cmd::PlayContext(uri, start) => with_device(sp, dev, |d| spotify::play_context(sp, d, &uri, start.as_deref())),
+        Cmd::Play(uri) => with_device(sp, dev, |d| spotify::play_track(sp, d, &uri)),
+        Cmd::Toggle => with_device(sp, dev, |d| spotify::toggle(sp, d, playing)),
+        Cmd::Skip(f) => with_device(sp, dev, |d| spotify::skip(sp, d, f)),
+        Cmd::Seek(ms) => with_device(sp, dev, |d| spotify::seek(sp, d, ms)),
+        Cmd::Volume(p) => with_device(sp, dev, |d| spotify::set_volume(sp, d, p)),
+        Cmd::Enqueue(uris) => {
+            let r = with_device(sp, dev, |d| uris.iter().try_for_each(|u| spotify::enqueue(sp, d, u)));
+            if QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(sp, ui, covers); }
+            r
+        }
+        _ => Ok(()),
+    }
+}
+
 fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Covers) {
     let sp = match spotify::login() {
         Ok(sp) => Arc::new(sp),
@@ -596,11 +678,7 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
         });
     }
 
-    let mut playing = false;
-    let mut last_uri = String::new();
-    let mut liked = false;
-    let mut refresh_devices = false;
-    let mut dev: Option<String> = None;
+    let mut st = WorkerState::default();
     let mut last_poll = Instant::now();
     let mut deadline = last_poll + POLL_IDLE;
     loop {
@@ -609,66 +687,9 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
             Ok(cmd) => {
-            let mut delay = POLL_AFTER_CMD;
-            let r = match cmd {
-                Cmd::Load(id, epoch) => {
-                    let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
-                    thread::spawn(move || load_tracks(&sp, &ui, &covers, &id, epoch));
-                    Ok(())
-                }
-                Cmd::PlayUris(uris, start) => with_device(&sp, &mut dev, |d| spotify::play_uris(&sp, d, &uris, &start)),
-                Cmd::PlayContext(uri, start) => with_device(&sp, &mut dev, |d| spotify::play_context(&sp, d, &uri, start.as_deref())),
-                Cmd::LoadAlbum(id, epoch) => {
-                    let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
-                    thread::spawn(move || load_album(&sp, &ui, &covers, &id, epoch));
-                    Ok(())
-                }
-                Cmd::LoadArtist(id, epoch) => {
-                    let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
-                    thread::spawn(move || load_artist(&sp, &ui, &covers, &id, epoch));
-                    Ok(())
-                }
-                Cmd::Play(uri) => with_device(&sp, &mut dev, |d| spotify::play_track(&sp, d, &uri)),
-                Cmd::Toggle => with_device(&sp, &mut dev, |d| spotify::toggle(&sp, d, playing)),
-                Cmd::Skip(f) => with_device(&sp, &mut dev, |d| spotify::skip(&sp, d, f)),
-                Cmd::Search(q) => {
-                    run_search(&sp, &ui, q);
-                    Ok(())
-                }
-                Cmd::Seek(ms) => with_device(&sp, &mut dev, |d| spotify::seek(&sp, d, ms)),
-                Cmd::Volume(p) => with_device(&sp, &mut dev, |d| spotify::set_volume(&sp, d, p)),
-                Cmd::Shuffle(on) => spotify::set_shuffle(&sp, on),
-                Cmd::Repeat(m) => spotify::set_repeat(&sp, m),
-                Cmd::Queue => {
-                    load_queue(&sp, &ui, &covers);
-                    Ok(())
-                }
-                Cmd::Enqueue(uris) => {
-                    let r = with_device(&sp, &mut dev, |d| uris.iter().try_for_each(|u| spotify::enqueue(&sp, d, u)));
-                    if QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(&sp, &ui, &covers); }
-                    r
-                }
-                Cmd::CheckLiked(uri) => {
-                    if let Some(liked) = spotify::is_liked(&sp, &uri) {
-                        let _ = ui.upgrade_in_event_loop(move |_| mark_menu_liked(&uri, liked));
-                    }
-                    Ok(())
-                }
-                Cmd::Devices => load_devices(&sp, &ui),
-                Cmd::Transfer(id) => {
-                    delay = POLL_AFTER_TRANSFER;
-                    refresh_devices = true;
-                    dev = None;
-                    spotify::transfer(&sp, &id)
-                }
-                Cmd::Like(uri, like) => {
-                    let r = spotify::set_liked(&sp, &uri, like);
-                    if r.is_ok() && uri == last_uri { liked = like; }
-                    r
-                }
-            };
+            let (r, delay) = handle_cmd(&sp, &ui, &covers, &mut st, cmd);
             if let Err(e) = r {
-                if e == spotify::NO_DEVICE { dev = None; }
+                if e == spotify::NO_DEVICE { st.dev = None; }
                 set_status(&ui, e);
             }
             deadline = next_deadline(Instant::now(), last_poll, delay);
@@ -677,20 +698,20 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
         }
         last_poll = Instant::now();
         deadline = last_poll + POLL_IDLE;
-        if refresh_devices {
-            refresh_devices = false;
+        if st.refresh_devices {
+            st.refresh_devices = false;
             if let Err(e) = load_devices(&sp, &ui) { set_status(&ui, e); }
         }
         if let Some(now) = spotify::now_playing(&sp) {
-            playing = now.playing;
-            if now.device_id.is_some() { dev.clone_from(&now.device_id); }
-            if now.row.uri != last_uri {
-                last_uri = now.row.uri.clone();
-                liked = spotify::is_liked(&sp, &last_uri).unwrap_or(false);
+            st.playing = now.playing;
+            if now.device_id.is_some() { st.dev.clone_from(&now.device_id); }
+            if now.row.uri != st.last_uri {
+                st.last_uri = now.row.uri.clone();
+                st.liked = spotify::is_liked(&sp, &st.last_uri).unwrap_or(false);
                 if QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(&sp, &ui, &covers); }
             }
             let covers = covers.clone();
-            let _ = ui.upgrade_in_event_loop(move |app| apply_now(&app, now, liked, &covers));
+            let _ = ui.upgrade_in_event_loop(move |app| apply_now(&app, now, st.liked, &covers));
         }
     }
 }
