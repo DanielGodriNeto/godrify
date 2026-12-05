@@ -214,6 +214,7 @@ fn main() -> Result<(), slint::PlatformError> {
     thread::spawn(move || worker(weak, rx, covers));
     titlebar::darken(app.window());
     let _snapshot = snapshot_hook(&app, &tx);
+    let _keys = keys_hook(&app);
     app.run()
 }
 
@@ -240,6 +241,51 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
         let _ = slint::quit_event_loop();
     });
     Some(timer)
+}
+
+/// Gancho de teste: GODRIFY_KEYS="ctrl+right,space" injeta teclas na janela (em processo, nao no SO),
+/// uma a cada 500 ms, loga `KEY <combo> search_focused=<bool>` e sai. Use com GODRIFY_DRYRUN=1.
+fn keys_hook(app: &App) -> Option<Timer> {
+    let keys: Vec<String> = std::env::var("GODRIFY_KEYS").ok()?.split(',').map(str::to_owned).collect();
+    app.set_playing_uri("spotify:track:keytest".into());
+    app.set_duration_ms(200_000);
+    app.set_position_ms(60_000);
+    let weak = app.as_weak();
+    let mut next = 0;
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
+        let Some(app) = weak.upgrade() else { return };
+        let Some(combo) = keys.get(next) else { return drop(slint::quit_event_loop()) };
+        next += 1;
+        press_combo(app.window(), combo);
+        eprintln!("KEY {combo} search_focused={}", app.get_search_focused());
+    });
+    Some(timer)
+}
+
+fn press_combo(window: &slint::Window, combo: &str) {
+    use slint::{platform::{Key, WindowEvent}, SharedString};
+    let named = |name: &str| -> SharedString {
+        match name {
+            "ctrl" => Key::Control.into(),
+            "alt" => Key::Alt.into(),
+            "shift" => Key::Shift.into(),
+            "right" => Key::RightArrow.into(),
+            "left" => Key::LeftArrow.into(),
+            "up" => Key::UpArrow.into(),
+            "down" => Key::DownArrow.into(),
+            "esc" => Key::Escape.into(),
+            "space" => " ".into(),
+            other => other.into(),
+        }
+    };
+    let texts: Vec<SharedString> = combo.split('+').map(named).collect();
+    for text in &texts {
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    }
+    for text in texts.iter().rev() {
+        window.dispatch_event(WindowEvent::KeyReleased { text: text.clone() });
+    }
 }
 
 /// GODRIFY_VIEW=liked | album:<id> | playlist:<id> | artist:<id>: abre a vista pelo mesmo caminho da UI.
@@ -521,6 +567,7 @@ fn liked_window(from: Option<&str>) -> Option<Cmd> {
     })
 }
 
+#[derive(Debug)]
 enum Cmd {
     Load(String, u64),
     PlayUris(Vec<String>, String),
@@ -657,6 +704,10 @@ fn playback_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, 
 }
 
 fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Covers) {
+    // GODRIFY_DRYRUN=1: sem login nem rede; cada comando so e logado.
+    if std::env::var_os("GODRIFY_DRYRUN").is_some() {
+        return rx.iter().for_each(|cmd| eprintln!("DRYRUN {cmd:?}"));
+    }
     let sp = match spotify::login() {
         Ok(sp) => Arc::new(sp),
         Err(e) => return set_status(&ui, format!("Login failed: {e}")),

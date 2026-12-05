@@ -79,6 +79,7 @@ export component App inherits Window {
     callback cycle-repeat();
     callback toggle-like();
     callback queue-toggled(bool);
+    out property <bool> search-focused: topbar.search-focused;
     in-out property <[MenuEntry]> menu-items;
     in-out property <[DeviceItem]> devices;
     in-out property <bool> devices-loaded;
@@ -114,14 +115,22 @@ export component App inherits Window {
       key-pressed(e) => {
         // Atalhos globais. Texto digitado na busca nao chega aqui (o TextInput consome).
         if (e.text == Key.Escape) { fs.focus(); return accept; }
-        if (e.modifiers.control) {
+        if (e.modifiers.alt && e.modifiers.shift) {
+            if (e.text.to-lowercase() == "b") { root.toggle-like(); return accept; }
+        } else if (e.modifiers.alt) {
+            if (e.text == Key.LeftArrow) { root.back(); return accept; }
+            if (e.text == Key.RightArrow) { root.forward(); return accept; }
+        } else if (e.modifiers.control) {
             if (e.text == Key.RightArrow) { root.next(); return accept; }
             if (e.text == Key.LeftArrow) { root.previous(); return accept; }
             if (e.text == Key.UpArrow) { root.set-volume(Math.min(1.0, root.volume + 0.1)); return accept; }
             if (e.text == Key.DownArrow) { root.set-volume(Math.max(0.0, root.volume - 0.1)); return accept; }
             if (e.text == "s") { root.toggle-shuffle(); return accept; }
             if (e.text == "r") { root.cycle-repeat(); return accept; }
-            if (e.text == "l") { topbar.focus-search(); return accept; }
+            if (e.text == "l" || e.text == "k") { topbar.focus-search(); return accept; }
+        } else if (e.modifiers.shift) {
+            if (e.text == Key.RightArrow) { root.seek(Math.min(root.duration-ms, root.position-ms + 5000)); return accept; }
+            if (e.text == Key.LeftArrow) { root.seek(Math.max(0, root.position-ms - 5000)); return accept; }
         } else if (e.text == " ") {
             root.toggle();
             return accept;
