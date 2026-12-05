@@ -11,6 +11,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
+        mpsc::RecvTimeoutError,
     },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -175,6 +176,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // Callbacks da UI so enviam comandos; o trabalho de rede roda em outra thread.
     let t = tx.clone();
     app.on_play_track(move |uri| { let _ = t.send(Cmd::Play(uri.to_string())); });
+    let t = tx.clone();
+    app.on_play_context(move |uri| { let _ = t.send(Cmd::PlayContext(uri.to_string(), None)); });
     let t = tx.clone();
     app.on_play_playlist(move |id| { let _ = t.send(Cmd::PlayContext(format!("spotify:playlist:{id}"), None)); });
     let t = tx.clone();
@@ -456,6 +459,7 @@ fn begin_list(app: &App, kind: &str, title: &str) -> u64 {
     app.set_list_kind(kind.into());
     app.set_list_title(title.into());
     app.set_list_meta("".into());
+    app.set_list_count(0);
     app.set_list_album(kind == "Album");
     app.set_list_cover(Image::default());
     app.set_list_cover_url("".into());
@@ -535,6 +539,15 @@ enum Cmd {
     Transfer(String),
 }
 
+const POLL_IDLE: Duration = Duration::from_secs(1);
+const POLL_AFTER_CMD: Duration = Duration::from_millis(300);
+const POLL_AFTER_TRANSFER: Duration = Duration::from_millis(700);
+
+/// Quanto esperar por um comando antes do proximo poll (0 se o prazo ja passou).
+fn poll_wait(deadline: Instant, now: Instant) -> Duration {
+    deadline.saturating_duration_since(now)
+}
+
 fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Covers) {
     let sp = match spotify::login() {
         Ok(sp) => Arc::new(sp),
@@ -560,9 +573,15 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
     let mut playing = false;
     let mut last_uri = String::new();
     let mut liked = false;
+    let mut refresh_devices = false;
+    let mut deadline = Instant::now() + POLL_IDLE;
     loop {
-        // Espera um comando por 1 s; se nao vier, so atualiza o "tocando agora".
-        if let Ok(cmd) = rx.recv_timeout(Duration::from_secs(1)) {
+        // Espera um comando ate o prazo do proximo poll; comandos nao bloqueiam o poll.
+        match rx.recv_timeout(poll_wait(deadline, Instant::now())) {
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(cmd) => {
+            let mut delay = POLL_AFTER_CMD;
             let r = match cmd {
                 Cmd::Load(id, epoch) => {
                     let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
@@ -609,9 +628,9 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
                 }
                 Cmd::Devices => load_devices(&sp, &ui),
                 Cmd::Transfer(id) => {
-                    let r = spotify::transfer(&sp, &id);
-                    thread::sleep(Duration::from_millis(700));
-                    r.and_then(|()| load_devices(&sp, &ui))
+                    delay = POLL_AFTER_TRANSFER;
+                    refresh_devices = true;
+                    spotify::transfer(&sp, &id)
                 }
                 Cmd::Like(uri, like) => {
                     let r = spotify::set_liked(&sp, &uri, like);
@@ -622,7 +641,14 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
             if let Err(e) = r {
                 set_status(&ui, e);
             }
-            thread::sleep(Duration::from_millis(300));
+            deadline = Instant::now() + delay;
+            continue;
+            }
+        }
+        deadline = Instant::now() + POLL_IDLE;
+        if refresh_devices {
+            refresh_devices = false;
+            if let Err(e) = load_devices(&sp, &ui) { set_status(&ui, e); }
         }
         if let Some(now) = spotify::now_playing(&sp) {
             playing = now.playing;
@@ -769,6 +795,7 @@ fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
         TRACKS.with(|m| m.extend(to_items(album.rows, false)));
         let plural = if songs == 1 { "song" } else { "songs" };
         app.set_status("".into());
+        app.set_list_count(songs as i32);
         app.set_list_title(album.name.into());
         app.set_list_meta(format!("{} \u{2022} {} \u{2022} {songs} {plural}", album.artist, album.year).into());
         app.set_list_cover_url(album.cover_url.as_str().into());
@@ -989,3 +1016,18 @@ fn greeting() -> &'static str {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poll_wait_saturates_and_last_command_wins() {
+        let t0 = Instant::now();
+        assert_eq!(poll_wait(t0 + POLL_AFTER_CMD, t0), POLL_AFTER_CMD);
+        assert_eq!(poll_wait(t0, t0 + POLL_IDLE), Duration::ZERO);
+        // Dois comandos seguidos: o prazo do segundo vence, um unico poll depois do ultimo.
+        let t1 = t0 + Duration::from_millis(100);
+        assert_eq!(poll_wait(t1 + POLL_AFTER_CMD, t1), POLL_AFTER_CMD);
+    }
+}

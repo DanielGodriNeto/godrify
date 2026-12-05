@@ -368,11 +368,13 @@ pub fn skip(sp: &AuthCodePkceSpotify, forward: bool) -> Result<(), String> {
 }
 
 pub fn seek(sp: &AuthCodePkceSpotify, ms: i64) -> Result<(), String> {
-    sp.seek_track(chrono::Duration::milliseconds(ms), None).map_err(|e| e.to_string())
+    let dev = device_id(sp);
+    sp.seek_track(chrono::Duration::milliseconds(ms), dev.as_deref()).map_err(|e| e.to_string())
 }
 
 pub fn set_volume(sp: &AuthCodePkceSpotify, pct: u8) -> Result<(), String> {
-    sp.volume(pct.min(100), None).map_err(|e| e.to_string())
+    let dev = device_id(sp);
+    sp.volume(pct.min(100), dev.as_deref()).map_err(|e| e.to_string())
 }
 
 pub fn set_shuffle(sp: &AuthCodePkceSpotify, on: bool) -> Result<(), String> {
