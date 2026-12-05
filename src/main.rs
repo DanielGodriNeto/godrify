@@ -3,6 +3,7 @@ mod feed;
 mod grid;
 mod library;
 mod listsort;
+mod podcast;
 mod search;
 mod titlebar;
 mod spotify;
@@ -152,7 +153,7 @@ thread_local! {
     static VIEW_MODIFIED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// (view, id): "library" usa o id da playlist, "album"/"artist" o id do Spotify, as demais id vazio.
+/// (view, id): "library" usa o id da playlist, "album"/"artist"/"show" o id do Spotify, as demais id vazio.
 type Page = (String, String);
 
 /// Pilha de paginas visitadas; `pos` aponta para a atual.
@@ -412,7 +413,7 @@ fn seed_full(app: &App) {
     app.set_full_open(true);
 }
 
-/// GODRIFY_VIEW=liked | recent | top:tracks | top:artists | album:<id> | playlist:<id> | artist:<id> | search:<texto> | showall:artist:<id>:<popular|albums|singles|compilations|appears_on>: abre a vista pelo mesmo caminho da UI.
+/// GODRIFY_VIEW=liked | recent | top:tracks | top:artists | album:<id> | show:<id> | playlist:<id> | artist:<id> | search:<texto> | showall:artist:<id>:<popular|albums|singles|compilations|appears_on>: abre a vista pelo mesmo caminho da UI.
 fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let Ok(view) = std::env::var("GODRIFY_VIEW") else { return };
     let page = match view.split_once(':') {
@@ -426,7 +427,7 @@ fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
         None if view == "liked" => ("library", "liked"),
         None if view == "recent" => return app.invoke_navigate("recent".into(), "".into()),
         Some(("playlist", id)) => ("library", id),
-        Some((kind @ ("album" | "artist"), id)) => (kind, id),
+        Some((kind @ ("album" | "artist" | "show"), id)) => (kind, id),
         _ => return eprintln!("GODRIFY_VIEW ignorado: {view}"),
     };
     show(app, tx, &(page.0.to_owned(), page.1.to_owned()));
@@ -619,7 +620,8 @@ fn track_entries(t: &TrackItem, liked: bool) -> Vec<MenuEntry> {
     let mut items = vec![entry("Add to queue", "queue")];
     if !t.artist_id.is_empty() { items.push(entry("Go to artist", "artist")); }
     if !t.album_id.is_empty() { items.push(entry("Go to album", "album")); }
-    items.extend([like, entry("Copy song link", "copy")]);
+    if !t.uri.starts_with("spotify:episode:") { items.push(like); }
+    items.push(entry("Copy song link", "copy"));
     items
 }
 
@@ -685,9 +687,10 @@ fn set_liked_everywhere(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, uri: &str,
     let _ = tx.send(Cmd::Like(uri.to_owned(), like));
 }
 
-/// URL publica de uma faixa a partir do URI `spotify:track:<id>`.
+/// URL publica de uma faixa ou episodio a partir do URI `spotify:track|episode:<id>`.
 fn share_url(uri: &str) -> String {
-    format!("https://open.spotify.com/track/{}", uri.rsplit(':').next().unwrap_or_default())
+    let kind = if uri.starts_with("spotify:episode:") { "episode" } else { "track" };
+    format!("https://open.spotify.com/{kind}/{}", uri.rsplit(':').next().unwrap_or_default())
 }
 
 /// Link publico da faixa na area de transferencia.
@@ -722,6 +725,7 @@ fn show(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, (view, id): &Page) {
     match view.as_str() {
         "library" => open_library(app, tx, id),
         "album" => open_album(app, tx, id),
+        "show" => open_show(app, tx, id),
         "artist" => open_artist(app, tx, id),
         "grid" => open_grid(app, id),
         "recent" | "top" => open_feed(app, tx, view, id, feed::DEFAULT_RANGE),
@@ -805,6 +809,7 @@ fn begin_list(app: &App, kind: &str, title: &str) -> u64 {
     app.set_list_meta("".into());
     app.set_list_count(0);
     app.set_list_album(kind == "Album");
+    app.set_list_episodes(kind == "Podcast");
     app.set_list_cover(Image::default());
     app.set_list_cover_url("".into());
     app.set_list_color(NEUTRAL);
@@ -837,6 +842,21 @@ fn open_album(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     let epoch = begin_list(app, "Album", "");
     CONTEXT.with(|c| *c.borrow_mut() = format!("spotify:album:{id}"));
     let _ = tx.send(Cmd::LoadAlbum(id.to_owned(), epoch));
+}
+
+/// Pagina de um podcast: episodios tocam por URI (CONTEXT "uris"), sem contexto na API.
+fn open_show(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
+    let epoch = begin_list(app, "Podcast", "");
+    app.set_list_date_label("Release date".into());
+    CONTEXT.with(|c| *c.borrow_mut() = "uris".into());
+    if let Some(show) = seed_show(id) { return apply_show(app, show); }
+    if let Some(p) = LIBRARY.with(|l| l.borrow().iter().find(|p| p.id == id).cloned()) {
+        app.set_list_title(p.name);
+        app.set_list_color(COLORS.with(|c| c.borrow().get(p.cover_url.as_str()).copied()).unwrap_or(NEUTRAL));
+        app.set_list_cover(p.cover);
+        app.set_list_cover_url(p.cover_url);
+    }
+    let _ = tx.send(Cmd::LoadShow(id.to_owned(), epoch));
 }
 
 fn open_artist(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
@@ -888,6 +908,7 @@ enum Cmd {
     PlayUris(Vec<String>, String),
     PlayContext(String, Option<String>),
     LoadAlbum(String, u64),
+    LoadShow(String, u64),
     LoadArtist(String, u64),
     LoadAppearsOn(String, u64),
     LoadFeed(Feed, u64),
@@ -987,7 +1008,7 @@ fn handle_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, co
             load_npv_artist(sp, ui, covers, &mut st.artists, &artist_id);
             Ok(())
         }
-        Cmd::Load(..) | Cmd::LoadAlbum(..) | Cmd::LoadArtist(..) | Cmd::LoadAppearsOn(..) | Cmd::LoadFeed(..) => {
+        Cmd::Load(..) | Cmd::LoadAlbum(..) | Cmd::LoadShow(..) | Cmd::LoadArtist(..) | Cmd::LoadAppearsOn(..) | Cmd::LoadFeed(..) => {
             spawn_load(sp, ui, covers, cmd);
             Ok(())
         }
@@ -1002,6 +1023,7 @@ fn spawn_load(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, co
     thread::spawn(move || match cmd {
         Cmd::Load(id, epoch) => load_tracks(&sp, &ui, &covers, &id, epoch),
         Cmd::LoadAlbum(id, epoch) => load_album(&sp, &ui, &covers, &id, epoch),
+        Cmd::LoadShow(id, epoch) => load_show(&sp, &ui, &covers, &id, epoch),
         Cmd::LoadArtist(id, epoch) => load_artist(&sp, &ui, &covers, &id, epoch),
         Cmd::LoadAppearsOn(id, epoch) => load_appears_on(&sp, &ui, &covers, &id, epoch),
         Cmd::LoadFeed(feed, epoch) => load_feed(&sp, &ui, &covers, feed, epoch),
@@ -1043,7 +1065,8 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
         let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
         thread::spawn(move || {
             load_playlists(&sp, &ui, &covers);
-            load_saved_albums(&sp, &ui, &covers);
+            load_saved(&sp, &ui, &covers, "album", spotify::saved_albums_page);
+            load_saved(&sp, &ui, &covers, "show", spotify::saved_shows_page);
         });
     }
     {
@@ -1430,6 +1453,65 @@ fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
     });
 }
 
+fn load_show(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, id: &str, epoch: u64) {
+    let show = match spotify::show(sp, id, || LOAD_GEN.load(Ordering::Relaxed) != epoch) {
+        Ok(s) => s,
+        Err(e) => return set_status(ui, format!("Couldn't load podcast: {e}")),
+    };
+    let covers = covers.clone();
+    let _ = ui.upgrade_in_event_loop(move |app| {
+        if LOAD_GEN.load(Ordering::Relaxed) != epoch {
+            return;
+        }
+        covers.request(&show.cover_url);
+        apply_show(&app, show);
+    });
+}
+
+/// Mostra o show na lista aberta: cabecalho, episodios (duracao em "52 min") e a descricao no rodape se for curta.
+fn apply_show(app: &App, show: spotify::ShowData) {
+    let count = show.total.max(show.rows.len());
+    let mut items = to_items(show.rows, false);
+    items.iter_mut().for_each(|t| t.duration = podcast::duration_label(t.duration_ms.max(0) as u64).into());
+    add_tracks(app, items);
+    app.set_status("".into());
+    app.set_list_count(count as i32);
+    app.set_list_title(show.name.into());
+    app.set_list_meta(show.publisher.into());
+    if let Some(about) = podcast::about(&show.description) {
+        app.set_list_footer_date("About".into());
+        app.set_list_footer_copy(about.into());
+    }
+    app.set_list_cover_url(show.cover_url.into());
+}
+
+/// GODRIFY_VIEW=show:seed (com GODRIFY_DRYRUN=1): podcast falso, sem rede. Fora do DRYRUN devolve None.
+fn seed_show(id: &str) -> Option<spotify::ShowData> {
+    if id != "seed" || std::env::var_os("GODRIFY_DRYRUN").is_none() { return None; }
+    let ep = |n: u64, name: &str, desc: &str, date: &str, mins: u64| {
+        let item = serde_json::json!({"name": name, "uri": format!("spotify:episode:seed{n}"), "description": desc, "release_date": date, "duration_ms": mins * 60_000 + 15_000});
+        podcast::episode_row(&item, "Tech Weekly")
+    };
+    let rows: Vec<spotify::TrackRow> = [
+        ep(1, "The state of Rust GUIs", "We compare Slint, egui and Iced, then argue about which one a desktop music player should use.", "2026-11-28", 52),
+        ep(2, "Why every API rate limits you", "A walk through 429 responses, retry budgets and polite clients.\n\nPlus: caching.", "2026-11-21", 38),
+        ep(3, "A very long episode title that keeps going to check how the row elides it at the end", "Short note.", "2026-11-14", 95),
+        ep(4, "Quick news", "", "2026-11-07", 0),
+        ep(5, "Listener mailbag", "Your questions about build times, linkers and why the incremental cache never seems to help when you need it most. We answer all of them in this one.", "2026-10", 61),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    Some(spotify::ShowData {
+        name: "Tech Weekly".into(),
+        publisher: "Acme Media".into(),
+        description: "A short weekly show about software, tools and the people who build them.".into(),
+        cover_url: String::new(),
+        total: rows.len(),
+        rows,
+    })
+}
+
 fn thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
@@ -1693,8 +1775,17 @@ fn set_status(ui: &slint::Weak<App>, msg: String) {
     let _ = ui.upgrade_in_event_loop(move |app| app.set_status(msg.into()));
 }
 
+/// Rotulo do tipo de item da Library ("playlist", "album" ou "show").
+fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "album" => "Album",
+        "show" => "Podcast",
+        _ => "Playlist",
+    }
+}
+
 fn playlist_item(p: spotify::PlaylistRow, kind: &str) -> PlaylistItem {
-    let label = if kind == "album" { "Album" } else { "Playlist" };
+    let label = kind_label(kind);
     PlaylistItem {
         id: p.id.into(),
         name: p.name.into(),
@@ -1707,19 +1798,21 @@ fn playlist_item(p: spotify::PlaylistRow, kind: &str) -> PlaylistItem {
     }
 }
 
-/// Albuns salvos entram na Library depois das playlists (scope user-library-read, que ja temos).
-fn load_saved_albums(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers) {
+type SavedPage = fn(&rspotify::AuthCodePkceSpotify, u32) -> Result<(Vec<spotify::PlaylistRow>, u32), String>;
+
+/// Albuns e shows salvos entram na Library depois das playlists (scope user-library-read, que ja temos).
+fn load_saved(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, kind: &'static str, fetch: SavedPage) {
     let mut offset = 0;
     loop {
-        let (rows, total) = match spotify::saved_albums_page(sp, offset) {
+        let (rows, total) = match fetch(sp, offset) {
             Ok(p) => p,
-            Err(e) => return set_status(ui, format!("Couldn't load saved albums: {e}")),
+            Err(e) => return set_status(ui, format!("Couldn't load saved {kind}s: {e}")),
         };
         for r in &rows {
             covers.request(&r.cover_url);
         }
         let _ = ui.upgrade_in_event_loop(move |app| {
-            LIBRARY.with(|l| l.borrow_mut().extend(rows.into_iter().map(|r| playlist_item(r, "album"))));
+            LIBRARY.with(|l| l.borrow_mut().extend(rows.into_iter().map(|r| playlist_item(r, kind))));
             refresh_library(&app);
         });
         offset += 50;
@@ -1741,11 +1834,12 @@ fn refresh_library(app: &App) {
     PLAYLISTS.with(|m| m.reset(items));
 }
 
-/// GODRIFY_LIBFILTER=playlists|albums, GODRIFY_LIBQUERY=<texto>, GODRIFY_LIBSORT=alpha|creator, GODRIFY_LIBVIEW=list|compact|grid, GODRIFY_LIBCOLLAPSED=1: mesmo caminho da UI.
+/// GODRIFY_LIBFILTER=playlists|albums|podcasts, GODRIFY_LIBQUERY=<texto>, GODRIFY_LIBSORT=alpha|creator, GODRIFY_LIBVIEW=list|compact|grid, GODRIFY_LIBCOLLAPSED=1: mesmo caminho da UI.
 fn open_test_library(app: &App) {
     match std::env::var("GODRIFY_LIBFILTER").as_deref() {
         Ok("playlists") => app.set_lib_filter(1),
         Ok("albums") => app.set_lib_filter(2),
+        Ok("podcasts") => app.set_lib_filter(3),
         _ => {}
     }
     match std::env::var("GODRIFY_LIBSORT").as_deref() {
@@ -1770,12 +1864,12 @@ fn seed_library() {
     let item = |name: &str, kind: &str, creator: &str| PlaylistItem {
         id: name.into(),
         name: name.into(),
-        subtitle: format!("{} \u{2022} {creator}", if kind == "album" { "Album" } else { "Playlist" }).into(),
+        subtitle: format!("{} \u{2022} {creator}", kind_label(kind)).into(),
         kind: kind.into(),
         creator: creator.into(),
         ..Default::default()
     };
-    let rows = [("Road Trip", "playlist", "me"), ("Abbey Road", "album", "The Beatles"), ("Chill Vibes", "playlist", "Ann"), ("Discovery", "album", "Daft Punk"), ("Gym", "playlist", "me"), ("Nevermind", "album", "Nirvana")];
+    let rows = [("Road Trip", "playlist", "me"), ("Abbey Road", "album", "The Beatles"), ("Chill Vibes", "playlist", "Ann"), ("Discovery", "album", "Daft Punk"), ("Gym", "playlist", "me"), ("Nevermind", "album", "Nirvana"), ("Tech Weekly", "show", "Acme Media"), ("The Long Walk", "show", "Jane Doe")];
     LIBRARY.with(|l| l.borrow_mut().extend(rows.iter().map(|(n, k, c)| item(n, k, c))));
 }
 
@@ -1915,5 +2009,6 @@ mod tests {
         let bare = track_entries(&TrackItem::default(), true);
         assert_eq!(bare.iter().map(|e| e.action.to_string()).collect::<Vec<_>>(), ["queue", "unlike", "copy"]);
         assert_eq!(share_url("spotify:track:abc123"), "https://open.spotify.com/track/abc123");
+        assert_eq!(share_url("spotify:episode:e9"), "https://open.spotify.com/episode/e9");
     }
 }

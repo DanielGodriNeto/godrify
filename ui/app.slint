@@ -73,6 +73,7 @@ export component App inherits Window {
     in-out property <string> list-footer-copy;
     in-out property <float> list-scroll;
     in-out property <bool> list-album;
+    in-out property <bool> list-episodes;
     in-out property <string> list-date-label;
     in-out property <int> list-sort-key;
     in-out property <bool> list-sort-desc;
@@ -233,7 +234,7 @@ export component App inherits Window {
                 collapsed <=> root.lib-collapsed;
                 show-liked: root.show-liked;
                 changed => { root.library-changed(); }
-                select(kind, id) => { root.navigate(kind == "album" ? "album" : "library", id); }
+                select(kind, id) => { root.navigate(kind == "album" || kind == "show" ? kind : "library", id); }
             }
             VerticalLayout {
                 spacing: 0px;
@@ -266,7 +267,7 @@ export component App inherits Window {
                     open(id, kind) => { root.open-card(id, kind); }
                     play(id, kind) => { root.play-card(id, kind); }
                 }
-                if root.view == "library" || root.view == "album" || root.view == "list" : TrackList {
+                if root.view == "library" || root.view == "album" || root.view == "show" || root.view == "list" : TrackList {
                     tracks: root.tracks;
                     status: root.status;
                     playing-uri: root.playing-uri;
@@ -281,6 +282,7 @@ export component App inherits Window {
                     footer-copy: root.list-footer-copy;
                     scroll: root.list-scroll;
                     album-mode: root.list-album;
+                    episode-mode: root.list-episodes;
                     date-label: root.list-date-label;
                     sort-key: root.list-sort-key;
                     sort-desc: root.list-sort-desc;

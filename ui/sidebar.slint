@@ -142,7 +142,7 @@ export component Sidebar inherits Rectangle {
     in property <string> selected-id;
     in property <int> liked-count;
     in property <bool> show-liked: true;
-    // 0 = none, 1 = Playlists, 2 = Albums (click again clears). sort: 0 Recents, 1 Alphabetical, 2 Creator.
+    // 0 = none, 1 = Playlists, 2 = Albums, 3 = Podcasts (click again clears). sort: 0 Recents, 1 Alphabetical, 2 Creator.
     in-out property <int> filter: 0;
     in-out property <string> query;
     in-out property <int> sort: 0;
@@ -187,10 +187,11 @@ export component Sidebar inherits Rectangle {
                 if !root.collapsed: IconButton { d: Shapes.plus; }
             }
             if !root.collapsed: HorizontalLayout {
-                spacing: 8px;
+                spacing: 6px;
                 alignment: start;
-                Chip { idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Playlists"); selected: root.filter == 1; clicked => { root.filter = root.filter == 1 ? 0 : 1; root.changed(); } }
-                Chip { idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Albums"); selected: root.filter == 2; clicked => { root.filter = root.filter == 2 ? 0 : 2; root.changed(); } }
+                Chip { pad: 16px; font-size: 13px; idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Playlists"); selected: root.filter == 1; clicked => { root.filter = root.filter == 1 ? 0 : 1; root.changed(); } }
+                Chip { pad: 16px; font-size: 13px; idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Albums"); selected: root.filter == 2; clicked => { root.filter = root.filter == 2 ? 0 : 2; root.changed(); } }
+                Chip { pad: 16px; font-size: 13px; idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Podcasts"); selected: root.filter == 3; clicked => { root.filter = root.filter == 3 ? 0 : 3; root.changed(); } }
             }
             if !root.collapsed: HorizontalLayout {
                 height: 32px;
@@ -288,7 +289,7 @@ export component Sidebar inherits Rectangle {
                     mode: root.row-mode;
                     liked: self.is-liked;
                     kind: self.is-liked ? "playlist" : root.playlists[self.idx].kind;
-                    type-label: self.kind == "album" ? @tr("Album") : (self.kind == "artist" ? @tr("Artist") : @tr("Playlist"));
+                    type-label: self.kind == "album" ? @tr("Album") : (self.kind == "artist" ? @tr("Artist") : (self.kind == "show" ? @tr("Podcast") : @tr("Playlist")));
                     cover: root.playlists[self.idx].cover;
                     cover-url: root.playlists[self.idx].cover-url;
                     name: self.is-liked ? @tr("Liked Songs") : root.playlists[self.idx].name;

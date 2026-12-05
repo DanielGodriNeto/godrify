@@ -49,7 +49,7 @@ pub fn canonical(view: &str, id: &str) -> (String, String) {
 /// Vista do Slint que mostra a pagina: lista de faixas, grade ou a propria.
 pub fn slint_view(view: &str, id: &str) -> String {
     match (view, id) {
-        ("recent" | "top", "tracks" | "") => "list".into(),
+        ("recent" | "top", "tracks" | "") | ("show", _) => "list".into(),
         ("top", "artists") => "grid".into(),
         _ => view.to_owned(),
     }
@@ -111,6 +111,7 @@ mod tests {
     fn feeds_pick_slint_view() {
         assert_eq!(slint_view("recent", ""), "list");
         assert_eq!(slint_view("top", "tracks"), "list");
+        assert_eq!(slint_view("show", "abc"), "list");
         assert_eq!(slint_view("top", "artists"), "grid");
         assert_eq!(slint_view("home", ""), "home");
     }

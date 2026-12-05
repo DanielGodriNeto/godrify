@@ -15,9 +15,12 @@ export component Chip inherits Rectangle {
     in property <bool> selected;
     in property <color> idle-bg: Theme.chip-bg;
     in property <color> hover-bg: Theme.chip-hover;
+    /// Espaco lateral e fonte; a sidebar usa valores menores para caber 3 chips.
+    in property <length> pad: 24px;
+    in property <length> font-size: Theme.font-small;
     callback clicked();
     height: 32px;
-    width: chip-text.preferred-width + 24px;
+    width: chip-text.preferred-width + root.pad;
     border-radius: Theme.radius-full;
     animate background { duration: Theme.duration-fast; easing: Theme.ease-standard; }
     background: root.selected ? #ffffff : (chip-area.has-hover ? root.hover-bg : root.idle-bg);
@@ -25,7 +28,7 @@ export component Chip inherits Rectangle {
     chip-text := Text {
         text: root.label;
         color: root.selected ? #000000 : Theme.text;
-        font-size: Theme.font-small;
+        font-size: root.font-size;
         horizontal-alignment: center;
         vertical-alignment: center;
     }

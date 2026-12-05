@@ -3,12 +3,13 @@
 use rspotify::{
     AuthCodePkceSpotify, Config, Credentials, OAuth,
     model::{
-        AlbumId, ArtistId, DeviceType, FullTrack, Image, LibraryId, Offset, PlayContextId, PlayableId, PlayableItem, PlaylistId, RepeatState, SearchResult,
+        AlbumId, ArtistId, DeviceType, EpisodeId, FullTrack, Image, LibraryId, Offset, PlayContextId, PlayableId, PlayableItem, PlaylistId, RepeatState, SearchResult,
         SearchType, TrackId,
     },
     prelude::*,
     scopes,
 };
+use crate::podcast;
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -278,11 +279,11 @@ fn pick_cover(images: impl Iterator<Item = (String, u32)>) -> String {
 }
 
 /// Capa de ~300px para cards e cabecalhos (a de 64px fica borrada).
-fn pick_large(images: impl Iterator<Item = (String, u32)>) -> String {
+pub fn pick_large(images: impl Iterator<Item = (String, u32)>) -> String {
     pick_min(images, 300)
 }
 
-fn json_images(v: &serde_json::Value) -> impl Iterator<Item = (String, u32)> + '_ {
+pub fn json_images(v: &serde_json::Value) -> impl Iterator<Item = (String, u32)> + '_ {
     v.as_array().into_iter().flatten().filter_map(|i| Some((i["url"].as_str()?.to_owned(), i["width"].as_u64().unwrap_or(0) as u32)))
 }
 
@@ -412,6 +413,12 @@ pub fn saved_albums_page(sp: &AuthCodePkceSpotify, offset: u32) -> Result<(Vec<P
     Ok((rows, page.total))
 }
 
+/// Shows salvos (scope user-library-read). Reusa `PlaylistRow`: owner = publisher, total = episodios.
+pub fn saved_shows_page(sp: &AuthCodePkceSpotify, offset: u32) -> Result<(Vec<PlaylistRow>, u32), String> {
+    let v = get_json(sp, "me/shows", &[("limit", "50"), ("offset", &offset.to_string())])?;
+    Ok((podcast::saved_shows(&v), v["total"].as_u64().unwrap_or(0) as u32))
+}
+
 /// Busca de musicas (10 primeiras: o Spotify limitou o maximo em 10 e limit maior da 400).
 pub fn search(sp: &AuthCodePkceSpotify, query: &str) -> Result<Vec<TrackRow>, String> {
     let res = sp
@@ -481,8 +488,13 @@ fn player_err(e: rspotify::ClientError) -> String {
     }
 }
 
+/// `spotify:episode:<id>` vira episodio; qualquer outro URI e tratado como faixa.
 fn track_id(uri: &str) -> Result<PlayableId<'static>, String> {
-    Ok(PlayableId::Track(TrackId::from_uri(uri).map_err(|e| e.to_string())?.into_static()))
+    let err = |e: rspotify::model::IdError| e.to_string();
+    if uri.starts_with("spotify:episode:") {
+        return Ok(PlayableId::Episode(EpisodeId::from_uri(uri).map_err(err)?.into_static()));
+    }
+    Ok(PlayableId::Track(TrackId::from_uri(uri).map_err(err)?.into_static()))
 }
 
 /// Toca uma lista de URIs (max 100) comecando em `start`.
@@ -783,6 +795,50 @@ pub fn album(sp: &AuthCodePkceSpotify, id: &str, stale: impl Fn() -> bool) -> Re
     let date_long = long_date(v["release_date"].as_str().unwrap_or_default());
     let copyrights = v["copyrights"].as_array().into_iter().flatten().filter_map(|c| copyright_line(c["type"].as_str()?, c["text"].as_str()?)).collect();
     Ok(AlbumData { name: name.to_owned(), artist: artist.to_owned(), year: year_of(&v), date_long, copyrights, cover_url: pick_large(json_images(&v["images"])), rows, total })
+}
+
+pub struct ShowData {
+    pub name: String,
+    pub publisher: String,
+    pub description: String,
+    pub cover_url: String,
+    /// `episodes.total` (pode passar de rows.len() se passar do limite de paginas).
+    pub total: usize,
+    pub rows: Vec<TrackRow>,
+}
+
+/// Show com os episodios (a primeira pagina vem em `shows/{id}`; o resto, ate ALBUM_MAX_PAGES paginas de 50).
+/// Mesma regra do album: `stale` aborta e pagina que falha deixa o que ja carregou.
+pub fn show(sp: &AuthCodePkceSpotify, id: &str, stale: impl Fn() -> bool) -> Result<ShowData, String> {
+    let market = [("market", "from_token")];
+    let v = get_json(sp, &format!("shows/{id}"), &market)?;
+    let name = v["name"].as_str().unwrap_or_default();
+    let mut rows = podcast::episode_rows(&v["episodes"]["items"], name);
+    let (mut page, mut offset) = (v["episodes"].clone(), 0);
+    for _ in 1..ALBUM_MAX_PAGES {
+        let Some(next) = next_track_offset(&page, offset) else { break };
+        if stale() {
+            break;
+        }
+        let params = [("market", "from_token"), ("limit", &ALBUM_TRACKS_PAGE.to_string()), ("offset", &next.to_string())];
+        page = match get_json(sp, &format!("shows/{id}/episodes"), &params) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("show {id}: page at {next} failed: {e}");
+                break;
+            }
+        };
+        rows.extend(podcast::episode_rows(&page["items"], name));
+        offset = next;
+    }
+    Ok(ShowData {
+        name: name.to_owned(),
+        publisher: v["publisher"].as_str().unwrap_or_default().to_owned(),
+        description: v["description"].as_str().unwrap_or_default().to_owned(),
+        cover_url: pick_large(json_images(&v["images"])),
+        total: tracks_total(&v["episodes"]),
+        rows,
+    })
 }
 
 pub fn artist(sp: &AuthCodePkceSpotify, id: &str) -> Result<ArtistData, String> {
