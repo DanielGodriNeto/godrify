@@ -27,6 +27,8 @@ pub struct TrackRow {
     pub artist_id: String,
     pub duration_ms: u64,
     pub cover_url: String,
+    /// Texto da coluna de data ("played at" relativo nas Recentes); vazio nas outras listas.
+    pub date: String,
 }
 
 pub struct PlaylistRow {
@@ -285,6 +287,7 @@ fn row_from_track(t: FullTrack) -> Option<TrackRow> {
         album_id: t.album.id.map(|i| i.id().to_owned()).unwrap_or_default(),
         duration_ms: t.duration.num_milliseconds().max(0) as u64,
         cover_url: cover_of(&t.album.images),
+        date: String::new(),
     })
 }
 
@@ -300,6 +303,7 @@ fn row_from_json(v: &serde_json::Value) -> Option<TrackRow> {
         album_id: v["album"]["id"].as_str().unwrap_or_default().to_owned(),
         duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
         cover_url: pick_cover(images),
+        date: String::new(),
     })
 }
 
@@ -612,9 +616,33 @@ pub fn recently_played(sp: &AuthCodePkceSpotify) -> Result<Vec<TrackRow>, String
     Ok(rows)
 }
 
-/// Artistas mais ouvidos do usuario.
-pub fn top_artists(sp: &AuthCodePkceSpotify) -> Result<Vec<ArtistRow>, String> {
-    let v = get_json(sp, "me/top/artists", &[("limit", "20")])?;
+/// Historico de reproducao (ate 50), na ordem em que tocou e sem juntar repeticoes.
+pub fn recent_history(sp: &AuthCodePkceSpotify, now_s: i64) -> Result<Vec<TrackRow>, String> {
+    let v = get_json(sp, "me/player/recently-played", &[("limit", "50")])?;
+    let rows = v["items"].as_array().into_iter().flatten().filter_map(|item| {
+        let mut row = row_from_json(&item["track"])?;
+        row.cover_url = pick_large(json_images(&item["track"]["album"]["images"]));
+        row.date = crate::feed::played_ago(item["played_at"].as_str().unwrap_or_default(), now_s);
+        (!row.uri.is_empty()).then_some(row)
+    });
+    // A API manda do mais novo ao mais antigo: ficar com a primeira ocorrencia mantem a mais recente.
+    Ok(crate::feed::dedupe_by_key(rows.collect(), |r: &TrackRow| r.uri.as_str()))
+}
+
+/// Faixas mais ouvidas no `time_range` (`short_term`, `medium_term` ou `long_term`).
+pub fn top_tracks(sp: &AuthCodePkceSpotify, range: &str, limit: u32) -> Result<Vec<TrackRow>, String> {
+    let v = get_json(sp, "me/top/tracks", &[("limit", &limit.to_string()), ("time_range", range)])?;
+    let rows = v["items"].as_array().into_iter().flatten().filter_map(|t| {
+        let mut row = row_from_json(t)?;
+        row.cover_url = pick_large(json_images(&t["album"]["images"]));
+        (!row.uri.is_empty()).then_some(row)
+    });
+    Ok(rows.collect())
+}
+
+/// Artistas mais ouvidos do usuario no `time_range`.
+pub fn top_artists(sp: &AuthCodePkceSpotify, range: &str, limit: u32) -> Result<Vec<ArtistRow>, String> {
+    let v = get_json(sp, "me/top/artists", &[("limit", &limit.to_string()), ("time_range", range)])?;
     Ok(v["items"].as_array().into_iter().flatten().filter_map(artist_from_json).collect())
 }
 
@@ -645,6 +673,7 @@ pub fn album(sp: &AuthCodePkceSpotify, id: &str) -> Result<AlbumData, String> {
                 album_id: id.to_owned(),
                 duration_ms: t["duration_ms"].as_u64().unwrap_or(0),
                 cover_url: String::new(),
+                date: String::new(),
             })
         })
         .collect();

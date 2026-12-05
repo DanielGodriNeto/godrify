@@ -1,4 +1,5 @@
 mod covers;
+mod feed;
 mod grid;
 mod library;
 mod titlebar;
@@ -111,6 +112,9 @@ thread_local! {
     static RECENT: Indexed<CardItem> = Indexed::default();
     static PLAYLIST_CARDS: Indexed<CardItem> = Indexed::default();
     static ARTISTS: Indexed<CardItem> = Indexed::default();
+    static TOP_TRACKS: Indexed<CardItem> = Indexed::default();
+    /// Grade completa dos artistas mais ouvidos ("Show all"); a prateleira da Home usa ARTISTS.
+    static TOP_ARTISTS: Indexed<CardItem> = Indexed::default();
     static POPULAR: Indexed<TrackItem> = Indexed::default();
     static DISCO: Indexed<CardItem> = Indexed::default();
     /// Todos os lancamentos do artista aberto; DISCO e o recorte do chip escolhido.
@@ -230,6 +234,7 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_controls(&app, &tx);
     wire_lists(&app, &tx);
     wire_nav(&app, &tx);
+    wire_chips(&app, &tx);
     wire_menus(&app, &tx);
     let _ = tx.send(Cmd::Load("liked".into(), LOAD_GEN.load(Ordering::Relaxed)));
     CONTEXT.with(|c| *c.borrow_mut() = "liked".into());
@@ -348,17 +353,19 @@ fn seed_npv(app: &App) {
     app.set_npv_open(true);
 }
 
-/// GODRIFY_VIEW=liked | album:<id> | playlist:<id> | artist:<id> | search:<texto> | showall:artist:<id>:<popular|albums|singles|compilations>: abre a vista pelo mesmo caminho da UI.
+/// GODRIFY_VIEW=liked | recent | top:tracks | top:artists | album:<id> | playlist:<id> | artist:<id> | search:<texto> | showall:artist:<id>:<popular|albums|singles|compilations>: abre a vista pelo mesmo caminho da UI.
 fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let Ok(view) = std::env::var("GODRIFY_VIEW") else { return };
     let page = match view.split_once(':') {
         Some(("showall", spec)) => return open_test_showall(app, spec),
+        Some(("top", kind @ ("tracks" | "artists"))) => return app.invoke_navigate("top".into(), kind.into()),
         Some(("search", q)) => {
             app.set_search_query(q.into());
             app.invoke_search(q.into());
             return app.set_view("search".into());
         }
         None if view == "liked" => ("library", "liked"),
+        None if view == "recent" => return app.invoke_navigate("recent".into(), "".into()),
         Some(("playlist", id)) => ("library", id),
         Some((kind @ ("album" | "artist"), id)) => (kind, id),
         _ => return eprintln!("GODRIFY_VIEW ignorado: {view}"),
@@ -436,14 +443,14 @@ fn wire_lists(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let t = tx.clone();
     app.on_play_from_list(move |uri| {
         let ctx = CONTEXT.with(|c| c.borrow().clone());
-        let cmd = if ctx == "liked" { liked_window(Some(uri.as_str())) } else { Some(Cmd::PlayContext(ctx, Some(uri.to_string()))) };
+        let cmd = if is_window_ctx(&ctx) { liked_window(Some(uri.as_str())) } else { Some(Cmd::PlayContext(ctx, Some(uri.to_string()))) };
         if let Some(cmd) = cmd { let _ = t.send(cmd); }
     });
 
     let t = tx.clone();
     app.on_play_all(move || {
         let ctx = CONTEXT.with(|c| c.borrow().clone());
-        let cmd = if ctx == "liked" { liked_window(None) } else { Some(Cmd::PlayContext(ctx, None)) };
+        let cmd = if is_window_ctx(&ctx) { liked_window(None) } else { Some(Cmd::PlayContext(ctx, None)) };
         if let Some(cmd) = cmd { let _ = t.send(cmd); }
     });
 
@@ -551,7 +558,7 @@ fn wire_nav(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let (w, t) = (app.as_weak(), tx.clone());
     app.on_navigate(move |view, id| {
         let Some(app) = w.upgrade() else { return };
-        let page = (view.to_string(), id.to_string());
+        let page = feed::canonical(&view, &id);
         if HISTORY.with(|h| h.borrow_mut().push(page.clone())) {
             show(&app, &t, &page);
         }
@@ -574,9 +581,10 @@ fn show(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, (view, id): &Page) {
         "album" => open_album(app, tx, id),
         "artist" => open_artist(app, tx, id),
         "grid" => open_grid(app, id),
+        "recent" | "top" => open_feed(app, tx, view, id, feed::DEFAULT_RANGE),
         _ => {}
     }
-    app.set_view(view.as_str().into());
+    app.set_view(feed::slint_view(view, id).into());
     let (pos, len) = HISTORY.with(|h| (h.borrow().pos, h.borrow().pages.len()));
     app.set_can_back(pos > 0);
     app.set_can_forward(pos + 1 < len);
@@ -585,17 +593,57 @@ fn show(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, (view, id): &Page) {
 /// Pagina "Show all": o titulo da prateleira escolhe o modelo (o mesmo da prateleira, entao capas e chips seguem valendo).
 fn open_grid(app: &App, title: &str) {
     let source = match title {
-        "Recently played" => &RECENT,
         "Your playlists" => &PLAYLIST_CARDS,
-        "Your top artists" => &ARTISTS,
         "Artists" => &FOUND_ARTISTS,
         "Albums" => &FOUND_ALBUMS,
         "Playlists" => &FOUND_PLAYLISTS,
         "Discography" => &DISCO,
         _ => return eprintln!("grade desconhecida: {title}"),
     };
+    app.set_chips(ModelRc::default());
     app.set_grid_title(title.into());
     app.set_grid_items(ModelRc::from(source.with(|m| m.model.clone())));
+}
+
+/// Vistas completas "Recently played" e "Top tracks/artists" (`chip` = faixa de tempo das mais ouvidas).
+fn open_feed(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, view: &str, id: &str, chip: i32) {
+    let range = feed::range_api(chip);
+    let (feed, title) = match (view, id) {
+        ("top", "artists") => (Feed::TopArtists(range), "Your top artists"),
+        ("top", _) => (Feed::TopTracks(range), "Top tracks"),
+        _ => (Feed::Recent, "Recently played"),
+    };
+    let epoch = if let Feed::TopArtists(_) = feed {
+        let epoch = LOAD_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+        TOP_ARTISTS.with(|m| m.reset(Vec::new()));
+        app.set_grid_title(title.into());
+        app.set_grid_items(ModelRc::from(TOP_ARTISTS.with(|m| m.model.clone())));
+        epoch
+    } else {
+        let epoch = begin_list(app, "", title);
+        CONTEXT.with(|c| *c.borrow_mut() = "uris".into());
+        app.set_selected_id("".into());
+        if matches!(feed, Feed::Recent) { app.set_list_date_label("Played".into()); }
+        epoch
+    };
+    if view == "top" {
+        let labels: Vec<slint::SharedString> = feed::RANGES.iter().map(|r| r.0.into()).collect();
+        app.set_chips(ModelRc::new(VecModel::from(labels)));
+        app.set_chip_selected(chip);
+    } else {
+        app.set_chips(ModelRc::default());
+    }
+    let _ = tx.send(Cmd::LoadFeed(feed, epoch));
+}
+
+/// Chip da faixa de tempo: recarrega a vista "top" aberta sem mexer no historico.
+fn wire_chips(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
+    let (w, t) = (app.as_weak(), tx.clone());
+    app.on_chip_clicked(move |i| {
+        let Some(app) = w.upgrade() else { return };
+        let (view, id) = HISTORY.with(|h| { let h = h.borrow(); h.pages[h.pos].clone() });
+        if view == "top" { open_feed(&app, &t, &view, &id, i); }
+    });
 }
 
 /// Zera a lista de faixas e invalida cargas antigas; devolve a nova geracao.
@@ -611,6 +659,8 @@ fn begin_list(app: &App, kind: &str, title: &str) -> u64 {
     app.set_list_cover(Image::default());
     app.set_list_cover_url("".into());
     app.set_list_color(NEUTRAL);
+    app.set_list_date_label("".into());
+    app.set_chips(ModelRc::default());
     epoch
 }
 
@@ -653,6 +703,11 @@ fn open_artist(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, id: &str) {
     let _ = tx.send(Cmd::LoadArtist(id.to_owned(), epoch));
 }
 
+/// Listas sem contexto na API (Liked Songs, Recently played, Top tracks): toca uma janela de URIs.
+fn is_window_ctx(ctx: &str) -> bool {
+    ctx == "liked" || ctx == "uris"
+}
+
 /// Liked Songs nao tem contexto na API: manda ate 100 faixas da lista carregada, a partir de `from`.
 /// ponytail: depois dessas 100 o player para; paginar a fila (add_item_to_queue) se isso incomodar.
 fn liked_window(from: Option<&str>) -> Option<Cmd> {
@@ -666,6 +721,14 @@ fn liked_window(from: Option<&str>) -> Option<Cmd> {
     })
 }
 
+/// Vistas completas alimentadas por endpoints "me/..."; o texto e o `time_range` da API.
+#[derive(Debug, Clone, Copy)]
+enum Feed {
+    Recent,
+    TopTracks(&'static str),
+    TopArtists(&'static str),
+}
+
 #[derive(Debug)]
 enum Cmd {
     Load(String, u64),
@@ -673,6 +736,7 @@ enum Cmd {
     PlayContext(String, Option<String>),
     LoadAlbum(String, u64),
     LoadArtist(String, u64),
+    LoadFeed(Feed, u64),
     Play(String),
     Toggle,
     Skip(bool),
@@ -769,7 +833,7 @@ fn handle_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, co
             load_npv_artist(sp, ui, covers, &mut st.artists, &artist_id);
             Ok(())
         }
-        Cmd::Load(..) | Cmd::LoadAlbum(..) | Cmd::LoadArtist(..) => {
+        Cmd::Load(..) | Cmd::LoadAlbum(..) | Cmd::LoadArtist(..) | Cmd::LoadFeed(..) => {
             spawn_load(sp, ui, covers, cmd);
             Ok(())
         }
@@ -785,6 +849,7 @@ fn spawn_load(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, co
         Cmd::Load(id, epoch) => load_tracks(&sp, &ui, &covers, &id, epoch),
         Cmd::LoadAlbum(id, epoch) => load_album(&sp, &ui, &covers, &id, epoch),
         Cmd::LoadArtist(id, epoch) => load_artist(&sp, &ui, &covers, &id, epoch),
+        Cmd::LoadFeed(feed, epoch) => load_feed(&sp, &ui, &covers, feed, epoch),
         _ => {}
     });
 }
@@ -1013,6 +1078,8 @@ fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
     RECENT.with(|m| m.apply(url, &img));
     PLAYLIST_CARDS.with(|m| m.apply(url, &img));
     ARTISTS.with(|m| m.apply(url, &img));
+    TOP_TRACKS.with(|m| m.apply(url, &img));
+    TOP_ARTISTS.with(|m| m.apply(url, &img));
 }
 
 /// Carrega todas as paginas da lista (50 por vez) e vai anexando na UI.
@@ -1047,6 +1114,43 @@ fn load_tracks(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers
         offset += 50;
         if offset >= total {
             return;
+        }
+    }
+}
+
+/// Recentes, mais ouvidas e artistas mais ouvidos: busca no worker e descarta se a vista ja mudou (LOAD_GEN).
+fn load_feed(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, feed: Feed, epoch: u64) {
+    let now_s = (now_ms() / 1000) as i64;
+    let covers = covers.clone();
+    let fail = |what: &str, e: String| set_status(ui, format!("Couldn't load {what}: {e}"));
+    match feed {
+        Feed::TopArtists(range) => match spotify::top_artists(sp, range, 50) {
+            Err(e) => fail("top artists", e),
+            Ok(artists) => {
+                let _ = ui.upgrade_in_event_loop(move |_| {
+                    if LOAD_GEN.load(Ordering::Relaxed) != epoch { return; }
+                    TOP_ARTISTS.with(|m| m.reset(artists.iter().map(artist_card).collect()));
+                    artists.iter().for_each(|a| covers.request(&a.cover_url));
+                });
+            }
+        },
+        Feed::Recent | Feed::TopTracks(_) => {
+            let rows = match feed {
+                Feed::TopTracks(range) => spotify::top_tracks(sp, range, 50),
+                _ => spotify::recent_history(sp, now_s),
+            };
+            match rows {
+                Err(e) => fail("songs", e),
+                Ok(rows) => {
+                    let _ = ui.upgrade_in_event_loop(move |app| {
+                        if LOAD_GEN.load(Ordering::Relaxed) != epoch { return; }
+                        app.set_status("".into());
+                        app.set_list_count(rows.len() as i32);
+                        rows.iter().for_each(|r| covers.request(&r.cover_url));
+                        TRACKS.with(|m| m.extend(to_items(rows, false)));
+                    });
+                }
+            }
         }
     }
 }
@@ -1174,6 +1278,7 @@ fn to_items(rows: Vec<spotify::TrackRow>, liked: bool) -> Vec<TrackItem> {
             duration: mmss(r.duration_ms).into(),
             liked,
             cover_url: r.cover_url.into(),
+            date: r.date.into(),
             ..Default::default()
         })
         .collect()
@@ -1308,36 +1413,31 @@ fn refresh_home() {
     let liked = CardItem { id: "liked".into(), kind: "liked".into(), title: "Liked Songs".into(), subtitle: "Playlist".into(), ..Default::default() };
     let first = PLAYLIST_CARDS.with(|m| m.model.iter().take(7).collect::<Vec<_>>());
     SHORTCUTS.with(|m| m.reset(std::iter::once(liked).chain(first).collect()));
-    let shelves = [shelf_of("Recently played", &RECENT), shelf_of("Your playlists", &PLAYLIST_CARDS), shelf_of("Your top artists", &ARTISTS)];
+    let shelves = [shelf_of("Recently played", &RECENT), shelf_of("Your playlists", &PLAYLIST_CARDS), shelf_of("Your top artists", &ARTISTS), shelf_of("Your top tracks", &TOP_TRACKS)];
     SHELVES.with(|m| m.set_vec(shelves.into_iter().flatten().collect::<Vec<_>>()));
+}
+
+fn track_card(r: &spotify::TrackRow) -> CardItem {
+    CardItem { id: r.uri.as_str().into(), kind: "track".into(), title: r.title.as_str().into(), subtitle: r.artist.as_str().into(), cover_url: r.cover_url.as_str().into(), ..Default::default() }
+}
+
+fn artist_card(a: &spotify::ArtistRow) -> CardItem {
+    CardItem { id: a.id.as_str().into(), kind: "artist".into(), title: a.name.as_str().into(), subtitle: "Artist".into(), cover_url: a.cover_url.as_str().into(), ..Default::default() }
 }
 
 /// Prateleiras que vem da Web API; se um endpoint falhar (403/restrito) a prateleira some.
 fn load_home(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers) {
     let recent = spotify::recently_played(sp).unwrap_or_default();
-    let artists = spotify::top_artists(sp).unwrap_or_default();
+    let artists = spotify::top_artists(sp, feed::range_api(feed::DEFAULT_RANGE), 20).unwrap_or_default();
+    let top = spotify::top_tracks(sp, feed::range_api(feed::DEFAULT_RANGE), 20).unwrap_or_default();
     let covers = covers.clone();
     let _ = ui.upgrade_in_event_loop(move |_| {
-        let tracks = recent.iter().map(|r| CardItem {
-            id: r.uri.as_str().into(),
-            kind: "track".into(),
-            title: r.title.as_str().into(),
-            subtitle: r.artist.as_str().into(),
-            cover_url: r.cover_url.as_str().into(),
-            ..Default::default()
-        });
-        RECENT.with(|m| m.reset(tracks.collect()));
-        let people = artists.iter().map(|a| CardItem {
-            id: a.id.as_str().into(),
-            kind: "artist".into(),
-            title: a.name.as_str().into(),
-            subtitle: "Artist".into(),
-            cover_url: a.cover_url.as_str().into(),
-            ..Default::default()
-        });
-        ARTISTS.with(|m| m.reset(people.collect()));
+        RECENT.with(|m| m.reset(recent.iter().map(track_card).collect()));
+        ARTISTS.with(|m| m.reset(artists.iter().map(artist_card).collect()));
+        TOP_TRACKS.with(|m| m.reset(top.iter().map(track_card).collect()));
         refresh_home();
-        recent.iter().map(|r| &r.cover_url).chain(artists.iter().map(|a| &a.cover_url)).for_each(|u| covers.request(u));
+        let urls = recent.iter().map(|r| &r.cover_url).chain(artists.iter().map(|a| &a.cover_url)).chain(top.iter().map(|r| &r.cover_url));
+        urls.for_each(|u| covers.request(u));
     });
 }
 

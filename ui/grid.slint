@@ -1,16 +1,21 @@
 import { Theme } from "theme.slint";
 import { Panel } from "panel.slint";
-import { GridMath } from "shared.slint";
+import { Chip, GridMath } from "shared.slint";
 import { CardItem, ShelfCard } from "home.slint";
 
 // Pagina "Show all": todos os cards de uma prateleira numa grade que quebra linha.
 export component GridView inherits Panel {
     in property <string> title;
     in property <[CardItem]> items;
+    /// Chips opcionais sob o titulo (ex.: faixa de tempo).
+    in property <[string]> chips;
+    in property <int> chip-selected;
+    callback chip-clicked(int);
     callback open(string, string);
     callback play(string, string);
 
     property <length> margin: 24px;
+    property <length> head-h: root.chips.length > 0 ? 120px : 72px;
     property <int> cols: GridMath.columns(root.width - 2 * root.margin);
     property <length> card-w: (root.width - 2 * root.margin) / root.cols;
     property <length> card-h: root.card-w + 78px;
@@ -19,7 +24,7 @@ export component GridView inherits Panel {
     Flickable {
         width: root.width;
         height: root.height;
-        content-height: 72px + root.rows * root.card-h + 32px;
+        content-height: root.head-h + root.rows * root.card-h + 32px;
         Text {
             x: root.margin;
             y: 0px;
@@ -32,9 +37,22 @@ export component GridView inherits Panel {
             vertical-alignment: center;
             overflow: elide;
         }
+        HorizontalLayout {
+            x: root.margin;
+            y: 64px;
+            height: 32px;
+            width: root.width - 2 * root.margin;
+            spacing: 8px;
+            alignment: start;
+            for label[i] in root.chips : Chip {
+                label: label;
+                selected: i == root.chip-selected;
+                clicked => { root.chip-clicked(i); }
+            }
+        }
         for item[i] in root.items : ShelfCard {
             x: root.margin + GridMath.col(i, root.cols) * root.card-w;
-            y: 72px + GridMath.row(i, root.cols) * root.card-h;
+            y: root.head-h + GridMath.row(i, root.cols) * root.card-h;
             card-w: root.card-w;
             item: item;
             activated => { root.open(item.id, item.kind); }

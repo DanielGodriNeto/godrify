@@ -61,6 +61,11 @@ export component App inherits Window {
     in-out property <string> view: "home";
     in-out property <string> list-meta;
     in-out property <bool> list-album;
+    in-out property <string> list-date-label;
+    /// Chips da vista aberta (faixa de tempo das mais ouvidas); vazio = sem chips.
+    in-out property <[string]> chips;
+    in-out property <int> chip-selected;
+    callback chip-clicked(int);
     in-out property <bool> can-back;
     in-out property <bool> can-forward;
     in-out property <string> now-artist-id;
@@ -221,10 +226,13 @@ export component App inherits Window {
                 if root.view == "grid" : GridView {
                     title: root.grid-title;
                     items: root.grid-items;
+                    chips: root.chips;
+                    chip-selected: root.chip-selected;
+                    chip-clicked(i) => { root.chip-clicked(i); }
                     open(id, kind) => { root.open-card(id, kind); }
                     play(id, kind) => { root.play-card(id, kind); }
                 }
-                if root.view == "library" || root.view == "album" : TrackList {
+                if root.view == "library" || root.view == "album" || root.view == "list" : TrackList {
                     tracks: root.tracks;
                     status: root.status;
                     playing-uri: root.playing-uri;
@@ -236,6 +244,10 @@ export component App inherits Window {
                     header-color: root.list-color;
                     meta: root.list-meta;
                     album-mode: root.list-album;
+                    date-label: root.list-date-label;
+                    chips: root.chips;
+                    chip-selected: root.chip-selected;
+                    chip-clicked(i) => { root.chip-clicked(i); }
                     cover-url: root.list-cover-url;
                     open-album(id) => { root.navigate("album", id); }
                     open-artist(id) => { root.navigate("artist", id); }
