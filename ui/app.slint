@@ -11,6 +11,7 @@ import { NowPlayingView } from "nowplaying.slint";
 import { ArtistView } from "artist.slint";
 import { HomeView, CardItem, Shelf } from "home.slint";
 import { GridView } from "grid.slint";
+import { FullPlayer } from "fullplayer.slint";
 import { ShortcutsModal } from "shortcuts.slint";
 import { GridMath } from "shared.slint";
 
@@ -34,6 +35,8 @@ export component App inherits Window {
     in-out property <bool> now-liked;
     in-out property <image> now-cover;
     in-out property <string> now-cover-url;
+    in-out property <color> now-color: #404040;
+    in-out property <bool> full-open;
     in-out property <string> playing-uri;
     in-out property <[PlaylistItem]> playlists;
     in-out property <int> liked-count;
@@ -186,7 +189,7 @@ export component App inherits Window {
             if (e.text == Key.Escape) { root.shortcuts-open = false; }
             return accept;
         }
-        if (e.text == Key.Escape) { fs.focus(); return accept; }
+        if (e.text == Key.Escape) { root.full-open = false; fs.focus(); return accept; }
         if (e.modifiers.control && e.text == "/") { root.shortcuts-open = true; fs.focus(); return accept; }
         if (e.modifiers.alt && e.modifiers.shift) {
             if (e.text.to-lowercase() == "b") { root.toggle-like(); return accept; }
@@ -376,6 +379,7 @@ export component App inherits Window {
             toggle-like => { root.toggle-like(); }
             open-artist => { if (root.now-artist-id != "") { root.navigate("artist", root.now-artist-id); } }
             mini-active: root.mini-open;
+            open-full => { root.full-open = true; }
             open-mini => { root.mini-open = !root.mini-open; root.mini-toggled(root.mini-open); }
             npv-active: root.npv-open;
             open-npv => {
@@ -389,6 +393,31 @@ export component App inherits Window {
                 if (root.queue-open && root.npv-open) { root.npv-open = false; root.npv-toggled(false); }
             }
         }
+    }
+    if root.full-open : FullPlayer {
+        width: root.width;
+        height: root.height;
+        now-title: root.now-title;
+        now-artist: root.now-artist;
+        context-name: root.now-context;
+        tint: root.now-color;
+        playing: root.playing;
+        position-ms: root.position-ms;
+        duration-ms: root.duration-ms;
+        shuffle: root.shuffle;
+        repeat-mode: root.repeat-mode;
+        volume: root.volume;
+        volume-level: root.volume-level;
+        cover: root.now-cover;
+        toggle => { root.toggle(); }
+        next => { root.next(); }
+        previous => { root.previous(); }
+        seek(ms) => { root.seek(ms); }
+        set-volume(v) => { root.set-volume(v); }
+        toggle-mute => { root.toggle-mute(); }
+        toggle-shuffle => { root.toggle-shuffle(); }
+        cycle-repeat => { root.cycle-repeat(); }
+        close => { root.full-open = false; fs.focus(); }
     }
     if root.shortcuts-open : ShortcutsModal {
         width: root.width;

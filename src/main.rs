@@ -302,6 +302,7 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
     }
     app.set_list_scroll(std::env::var("GODRIFY_LISTSCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
     app.set_artist_scroll(std::env::var("GODRIFY_SCROLL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
+    seed_full(app);
     match std::env::var("GODRIFY_RIGHTPANEL").as_deref() {
         Ok("seed") => seed_npv(app),
         Ok(_) => {
@@ -386,6 +387,28 @@ fn seed_npv(app: &App) {
     app.set_npv_followers(followers_label(Some(1_234_567)).into());
     QUEUE.with(|m| m.reset(to_items(vec![row("Next One", "Artist A"), row(long, "Artist B, Artist C"), row("Third", "Artist D")], false)));
     app.set_npv_open(true);
+}
+
+/// GODRIFY_FULLSCREEN=1 (com GODRIFY_DRYRUN=1): abre o player em tela cheia com dados falsos, sem rede.
+fn seed_full(app: &App) {
+    if std::env::var_os("GODRIFY_FULLSCREEN").is_none() || std::env::var_os("GODRIFY_DRYRUN").is_none() { return; }
+    let mut px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(64, 64);
+    for (i, p) in px.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = ((i % 64) as u8, (i / 64) as u8);
+        *p = slint::Rgba8Pixel { r: 30 + x, g: 90 + y, b: 200, a: 255 };
+    }
+    app.set_now_title("Seeded Track Title".into());
+    app.set_now_artist("Seeded Artist, Another Artist".into());
+    app.set_now_context("My Seeded Playlist".into());
+    app.set_now_cover(Image::from_rgba8(px));
+    app.set_now_color(Color::from_rgb_u8(40, 90, 150));
+    app.set_playing(true);
+    app.set_duration_ms(215_000);
+    app.set_position_ms(83_000);
+    app.set_shuffle(true);
+    app.set_repeat_mode(1);
+    show_volume(app, 0.6);
+    app.set_full_open(true);
 }
 
 /// GODRIFY_VIEW=liked | recent | top:tracks | top:artists | album:<id> | playlist:<id> | artist:<id> | search:<texto> | showall:artist:<id>:<popular|albums|singles|compilations|appears_on>: abre a vista pelo mesmo caminho da UI.
@@ -1176,6 +1199,7 @@ fn apply_now(app: &App, now: spotify::Now, liked: bool, covers: &Covers) {
     if app.get_now_cover_url() != now.row.cover_url.as_str() {
         app.set_now_cover_url(now.row.cover_url.as_str().into());
         app.set_now_cover(Image::default());
+        app.set_now_color(COLORS.with(|c| c.borrow().get(now.row.cover_url.as_str()).copied()).unwrap_or(NEUTRAL));
         covers.request(&now.row.cover_url);
     }
     sync_mini(app);
@@ -1267,6 +1291,7 @@ fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
     COLORS.with(|c| c.borrow_mut().insert(url.to_owned(), color));
     if app.get_now_cover_url() == url {
         app.set_now_cover(img.clone());
+        app.set_now_color(color);
         sync_mini(app);
     }
     if app.get_list_cover_url() == url {

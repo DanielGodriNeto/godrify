@@ -108,6 +108,7 @@ export component PlayerBar inherits Rectangle {
     callback open-queue();
     callback open-npv();
     callback open-mini();
+    callback open-full();
     in property <bool> mini-active;
     in property <bool> npv-active;
     callback open-artist();
@@ -231,6 +232,7 @@ export component PlayerBar inherits Rectangle {
                     Slider { live: true; value: root.volume; changed(f) => { root.set-volume(f); } }
                 }
             }
+            IconButton { shape: Shapes.fullscreen; clicked => { root.open-full(); } }
         }
     }
 

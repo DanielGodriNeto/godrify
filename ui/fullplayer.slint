@@ -1,0 +1,120 @@
+import { Theme } from "theme.slint";
+import { Shapes } from "icons.slint";
+import { PlayButton } from "shared.slint";
+import { IconButton, Slider } from "playerbar.slint";
+
+// Player em tela cheia (overlay dentro da janela). Os dados e callbacks vem do App.
+export component FullPlayer inherits Rectangle {
+    in property <string> now-title;
+    in property <string> now-artist;
+    in property <string> context-name;
+    in property <color> tint;
+    in property <bool> playing;
+    in property <int> position-ms;
+    in property <int> duration-ms;
+    in property <bool> shuffle;
+    in property <int> repeat-mode;
+    in property <float> volume;
+    in property <int> volume-level;
+    in property <image> cover;
+    callback toggle();
+    callback next();
+    callback previous();
+    callback seek(int);
+    callback set-volume(float);
+    callback toggle-mute();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback close();
+
+    pure function fmt(ms: int) -> string {
+        return "\{Math.floor(ms / 60000)}:\{Math.mod(Math.floor(ms / 1000), 60) < 10 ? "0" : ""}\{Math.mod(Math.floor(ms / 1000), 60)}";
+    }
+
+    background: @linear-gradient(180deg, root.tint 0%, #121212 100%);
+    // Engole cliques para nao chegarem na tela de baixo.
+    TouchArea { }
+
+    if root.context-name != "" : Text {
+        x: 32px;
+        y: 24px;
+        width: root.width - 120px;
+        text: @tr("Playing from {}", root.context-name);
+        color: Theme.text;
+        font-size: Theme.font-small;
+        font-weight: Theme.font-weight-bold;
+        overflow: elide;
+    }
+    IconButton {
+        x: root.width - self.width - 24px;
+        y: 16px;
+        shape: Shapes.minimize;
+        icon-size: 20px;
+        width: 40px;
+        height: 40px;
+        clicked => { root.close(); }
+    }
+
+    VerticalLayout {
+        padding: 48px;
+        padding-top: 72px;
+        spacing: 24px;
+        alignment: end;
+        HorizontalLayout {
+            spacing: 32px;
+            Rectangle {
+                width: root.height * 0.4;
+                height: root.height * 0.4;
+                border-radius: Theme.radius-base;
+                background: Theme.elevated;
+                clip: true;
+                Image { source: root.cover; width: parent.width; height: parent.height; image-fit: ImageFit.cover; }
+            }
+            VerticalLayout {
+                alignment: end;
+                spacing: 8px;
+                Text { text: root.now-title; color: Theme.text; font-size: Theme.font-title-large; font-weight: Theme.font-weight-extrabold; overflow: elide; }
+                Text { text: root.now-artist; color: Theme.text; opacity: 0.7; font-size: Theme.font-large; overflow: elide; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.fmt(root.position-ms); color: Theme.text; font-size: Theme.font-marginal; min-width: 40px; horizontal-alignment: right; vertical-alignment: center; }
+            Slider {
+                value: root.duration-ms > 0 ? root.position-ms / root.duration-ms : 0;
+                changed(f) => { root.seek(Math.round(f * root.duration-ms)); }
+            }
+            Text { text: root.fmt(root.duration-ms); color: Theme.text; font-size: Theme.font-marginal; min-width: 40px; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 24px;
+                IconButton { shape: Shapes.shuffle; active: root.shuffle; dot: root.shuffle; clicked => { root.toggle-shuffle(); } }
+                IconButton { shape: Shapes.previous; filled: true; icon-size: 18px; clicked => { root.previous(); } }
+                PlayButton { playing: root.playing; clicked => { root.toggle(); } }
+                IconButton { shape: Shapes.next; filled: true; icon-size: 18px; clicked => { root.next(); } }
+                IconButton {
+                    shape: root.repeat-mode == 2 ? Shapes.repeat-one : Shapes.repeat;
+                    active: root.repeat-mode != 0;
+                    dot: root.repeat-mode != 0;
+                    clicked => { root.cycle-repeat(); }
+                }
+            }
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                alignment: end;
+                IconButton {
+                    shape: root.volume-level == 0 ? Shapes.volume-off : (root.volume-level == 1 ? Shapes.volume-low : (root.volume-level == 2 ? Shapes.volume-medium : Shapes.volume-high));
+                    clicked => { root.toggle-mute(); }
+                }
+                VerticalLayout {
+                    width: 120px;
+                    alignment: center;
+                    Slider { live: true; value: root.volume; changed(f) => { root.set-volume(f); } }
+                }
+            }
+        }
+    }
+}
