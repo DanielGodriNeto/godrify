@@ -1,5 +1,7 @@
 //! Logica pura do painel "Your Library": filtro por tipo, busca por nome e ordenacao.
 
+use crate::grid;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Filter {
     All,
@@ -34,6 +36,38 @@ impl Sort {
             _ => Self::Recents,
         }
     }
+}
+
+/// Modo de exibicao da lista. O discriminante e o valor do Slint (`lib-view`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ViewMode {
+    List = 0,
+    Compact = 1,
+    Grid = 2,
+}
+
+impl ViewMode {
+    /// Gancho de teste GODRIFY_LIBVIEW: list | compact | grid.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "list" => Some(Self::List),
+            "compact" => Some(Self::Compact),
+            "grid" => Some(Self::Grid),
+            _ => None,
+        }
+    }
+}
+
+/// Largura minima de um card na grade da Library (a sidebar e estreita).
+const GRID_MIN_W: f32 = 100.0;
+
+pub fn grid_columns(width: f32) -> i32 {
+    grid::columns_min(width, GRID_MIN_W)
+}
+
+/// Gancho de teste GODRIFY_LIBCOLLAPSED: so "1" recolhe.
+pub fn collapsed_from_env(v: Option<&str>) -> bool {
+    v == Some("1")
 }
 
 /// Os campos de cada item que o filtro e a ordenacao leem. `kind` = "playlist" ou "album".
@@ -118,6 +152,31 @@ mod tests {
         assert!(liked_visible(Filter::Playlists, "liked"));
         assert!(!liked_visible(Filter::Albums, ""));
         assert!(!liked_visible(Filter::All, "rock"));
+    }
+
+    #[test]
+    fn view_mode_parses_env_values_and_matches_slint_ints() {
+        assert_eq!(ViewMode::parse("list"), Some(ViewMode::List));
+        assert_eq!(ViewMode::parse("compact"), Some(ViewMode::Compact));
+        assert_eq!(ViewMode::parse("grid"), Some(ViewMode::Grid));
+        assert_eq!(ViewMode::parse("Grid"), None);
+        assert_eq!(ViewMode::parse(""), None);
+        assert_eq!((ViewMode::List as i32, ViewMode::Compact as i32, ViewMode::Grid as i32), (0, 1, 2));
+    }
+
+    #[test]
+    fn grid_columns_fit_the_sidebar() {
+        assert_eq!(grid_columns(216.0), 2);
+        assert_eq!(grid_columns(50.0), 1);
+        assert_eq!(grid_columns(320.0), 3);
+    }
+
+    #[test]
+    fn collapsed_env_only_accepts_one() {
+        assert!(collapsed_from_env(Some("1")));
+        assert!(!collapsed_from_env(Some("0")));
+        assert!(!collapsed_from_env(Some("true")));
+        assert!(!collapsed_from_env(None));
     }
 
     #[test]

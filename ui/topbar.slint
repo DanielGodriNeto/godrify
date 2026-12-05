@@ -93,5 +93,7 @@ export component TopBar inherits Rectangle {
                 accepted => { debounce.running = false; root.search(root.query); }
             }
         }
+        // Sem largura maxima finita, a barra nao limita a coluna principal ao tamanho do campo.
+        Rectangle { horizontal-stretch: 0; }
     }
 }

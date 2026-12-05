@@ -4,7 +4,12 @@
 pub const MIN_CARD_W: f32 = 180.0;
 
 pub fn columns(width: f32) -> i32 {
-    ((width / MIN_CARD_W).floor() as i32).max(1)
+    columns_min(width, MIN_CARD_W)
+}
+
+/// Como `columns`, com outra largura minima de card (ex.: a grade da Library).
+pub fn columns_min(width: f32, min_w: f32) -> i32 {
+    ((width / min_w).floor() as i32).max(1)
 }
 
 pub fn row(index: i32, cols: i32) -> i32 {
@@ -28,6 +33,13 @@ mod tests {
         assert_eq!(columns(360.0), 2);
         assert_eq!(columns(1000.0), 5);
         assert_eq!(columns(-50.0), 1);
+    }
+
+    #[test]
+    fn columns_min_uses_the_given_card_width() {
+        assert_eq!(columns_min(216.0, 100.0), 2);
+        assert_eq!(columns_min(99.0, 100.0), 1);
+        assert_eq!(columns_min(300.0, 100.0), 3);
     }
 
     #[test]

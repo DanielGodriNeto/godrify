@@ -44,6 +44,8 @@ export component App inherits Window {
     in-out property <int> lib-filter;
     in-out property <string> lib-query;
     in-out property <int> lib-sort;
+    in-out property <int> lib-view;
+    in-out property <bool> lib-collapsed;
     in-out property <bool> show-liked: true;
     callback library-changed();
     in-out property <int> list-count;
@@ -220,13 +222,15 @@ export component App inherits Window {
         HorizontalLayout {
             spacing: Theme.gap;
             Sidebar {
-                width: Theme.sidebar-width;
+                width: root.lib-collapsed ? Theme.sidebar-collapsed-width : Theme.sidebar-width;
                 playlists: root.playlists;
                 liked-count: root.liked-count;
                 selected-id: root.selected-id;
                 filter <=> root.lib-filter;
                 query <=> root.lib-query;
                 sort <=> root.lib-sort;
+                view <=> root.lib-view;
+                collapsed <=> root.lib-collapsed;
                 show-liked: root.show-liked;
                 changed => { root.library-changed(); }
                 select(kind, id) => { root.navigate(kind == "album" ? "album" : "library", id); }

@@ -1,54 +1,139 @@
 import { Theme } from "theme.slint";
 import { Panel } from "panel.slint";
 import { Icon, Shapes, CoverPlaceholder } from "icons.slint";
-import { Chip } from "shared.slint";
+import { Chip, GridMath } from "shared.slint";
 import { ListView } from "std-widgets.slint";
 
 export struct PlaylistItem { id: string, name: string, subtitle: string, kind: string, creator: string, cover: image, cover-url: string, total: int }
 
+component LibraryCover inherits Rectangle {
+    in property <bool> liked;
+    in property <bool> round;
+    in property <image> cover;
+    in property <string> cover-url;
+    border-radius: root.round ? Theme.radius-full : Theme.radius-base;
+    background: root.liked
+        ? @linear-gradient(135deg, #450af5 0%, #c4efd9 100%)
+        : Theme.background-highlight;
+    clip: true;
+    if !root.liked && root.cover-url == "": CoverPlaceholder { }
+    if !root.liked: Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
+    if root.liked: Icon {
+        d: Shapes.heart;
+        size: 20px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        fill: #ffffff;
+    }
+}
+
+// mode: 0 = lista, 1 = compacto (uma linha, sem capa), 2 = so a capa (sidebar recolhida).
 component LibraryRow inherits Rectangle {
     in property <string> name;
     in property <string> subtitle;
+    in property <string> type-label;
+    in property <string> kind;
+    in property <int> mode;
     in property <bool> liked;
     in property <bool> selected;
     in property <image> cover;
     in property <string> cover-url;
     callback clicked();
-    height: 64px;
+    height: root.mode == 1 ? 32px : (root.mode == 2 ? 56px : 64px);
     border-radius: Theme.radius-base;
     background: area.has-hover ? #ffffff1a : transparent;
     area := TouchArea { clicked => { root.clicked(); } }
-    HorizontalLayout {
-        padding: 8px;
-        spacing: 12px;
-        Rectangle {
-            width: 48px;
-            height: 48px;
-            border-radius: Theme.radius-base;
-            background: root.liked
-                ? @linear-gradient(135deg, #450af5 0%, #c4efd9 100%)
-                : Theme.background-highlight;
-            clip: true;
-            if !root.liked && root.cover-url == "": CoverPlaceholder { }
-            if !root.liked: Image { source: root.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; }
-            if root.liked: Icon {
-                d: Shapes.heart;
-                size: 20px;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                fill: #ffffff;
-            }
+    if root.mode != 1: LibraryCover {
+        x: root.mode == 2 ? (parent.width - self.width) / 2 : 8px;
+        y: (parent.height - self.height) / 2;
+        width: 48px;
+        height: 48px;
+        liked: root.liked;
+        round: root.kind == "artist";
+        cover: root.cover;
+        cover-url: root.cover-url;
+    }
+    if root.mode == 0: VerticalLayout {
+        x: 68px;
+        width: parent.width - 76px;
+        alignment: center;
+        Text {
+            text: root.name;
+            color: root.selected ? Theme.accent : Theme.text;
+            font-size: 16px;
+            overflow: elide;
         }
-        VerticalLayout {
-            alignment: center;
-            Text {
-                text: root.name;
-                color: root.selected ? Theme.accent : Theme.text;
-                font-size: 16px;
-                overflow: elide;
-            }
-            Text { text: root.subtitle; color: Theme.subdued; font-size: 14px; overflow: elide; }
+        Text { text: root.subtitle; color: Theme.subdued; font-size: 14px; overflow: elide; }
+    }
+    if root.mode == 1: HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        Text {
+            text: root.name;
+            color: root.selected ? Theme.accent : Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
         }
+        Text { text: root.type-label; color: Theme.subdued; font-size: 12px; vertical-alignment: center; }
+    }
+}
+
+component LibraryCard inherits Rectangle {
+    in property <string> name;
+    in property <string> subtitle;
+    in property <string> kind;
+    in property <bool> liked;
+    in property <bool> selected;
+    in property <image> cover;
+    in property <string> cover-url;
+    in property <length> card-w;
+    callback clicked();
+    width: root.card-w;
+    height: root.card-w + 44px;
+    border-radius: Theme.radius-base;
+    background: area.has-hover ? #ffffff1a : transparent;
+    area := TouchArea { clicked => { root.clicked(); } }
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        LibraryCover {
+            height: root.card-w - 12px;
+            liked: root.liked;
+            round: root.kind == "artist";
+            cover: root.cover;
+            cover-url: root.cover-url;
+        }
+        Text {
+            text: root.name;
+            color: root.selected ? Theme.accent : Theme.text;
+            font-size: 14px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text { text: root.subtitle; color: Theme.subdued; font-size: 12px; overflow: elide; }
+    }
+}
+
+component IconButton inherits Rectangle {
+    in property <string> d;
+    in property <color> stroke: Theme.subdued;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    border-radius: Theme.radius-full;
+    background: area.has-hover ? #ffffff1a : transparent;
+    area := TouchArea { clicked => { root.clicked(); } }
+    Icon {
+        d: root.d;
+        size: 16px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        fill: transparent;
+        stroke: area.has-hover ? Theme.text : root.stroke;
+        stroke-width: 1.5px;
     }
 }
 
@@ -61,11 +146,19 @@ export component Sidebar inherits Rectangle {
     in-out property <int> filter: 0;
     in-out property <string> query;
     in-out property <int> sort: 0;
+    // view: 0 List, 1 Compact, 2 Grid. collapsed: so as capas, 72px de largura.
+    in-out property <int> view: 0;
+    in-out property <bool> collapsed: false;
     callback select(string, string);
     callback changed();
 
     property <bool> searching: false;
     property <int> offset: root.show-liked ? 1 : 0;
+    property <int> count: root.playlists.length + root.offset;
+    property <bool> grid-mode: root.view == 2 && !root.collapsed;
+    property <int> row-mode: root.collapsed ? 2 : root.view;
+    property <int> cols: GridMath.library-columns(root.width - 16px);
+    property <length> card-w: (root.width - 16px) / root.cols;
 
     Panel {
         VerticalLayout {
@@ -73,39 +166,33 @@ export component Sidebar inherits Rectangle {
             spacing: 8px;
             HorizontalLayout {
                 height: 40px;
-                padding-left: 8px;
-                Text {
+                padding-left: root.collapsed ? 0px : 4px;
+                alignment: root.collapsed ? center : stretch;
+                spacing: 4px;
+                IconButton {
+                    d: Shapes.library;
+                    stroke: Theme.text;
+                    width: 40px;
+                    height: 40px;
+                    clicked => { root.collapsed = !root.collapsed; }
+                }
+                if !root.collapsed: Text {
                     text: @tr("Your Library");
                     color: #ffffff;
                     font-size: 16px;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
-                Rectangle { horizontal-stretch: 1; }
-                Rectangle {
-                    width: 32px;
-                    height: 32px;
-                    border-radius: Theme.radius-full;
-                    background: plus-area.has-hover ? #ffffff1a : transparent;
-                    plus-area := TouchArea { }
-                    Icon {
-                        d: Shapes.plus;
-                        size: 16px;
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        fill: transparent;
-                        stroke: Theme.subdued;
-                        stroke-width: 2px;
-                    }
-                }
+                if !root.collapsed: Rectangle { horizontal-stretch: 1; }
+                if !root.collapsed: IconButton { d: Shapes.plus; }
             }
-            HorizontalLayout {
+            if !root.collapsed: HorizontalLayout {
                 spacing: 8px;
                 alignment: start;
                 Chip { idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Playlists"); selected: root.filter == 1; clicked => { root.filter = root.filter == 1 ? 0 : 1; root.changed(); } }
                 Chip { idle-bg: #ffffff12; hover-bg: #ffffff12; label: @tr("Albums"); selected: root.filter == 2; clicked => { root.filter = root.filter == 2 ? 0 : 2; root.changed(); } }
             }
-            HorizontalLayout {
+            if !root.collapsed: HorizontalLayout {
                 height: 32px;
                 padding-left: 8px;
                 padding-right: 8px;
@@ -167,13 +254,41 @@ export component Sidebar inherits Rectangle {
                     }
                     sort-area := TouchArea { clicked => { root.sort = Math.mod(root.sort + 1, 3); root.changed(); } }
                 }
+                IconButton {
+                    width: 24px;
+                    height: 24px;
+                    d: root.view == 1 ? Shapes.view-compact : (root.view == 2 ? Shapes.view-grid : Shapes.view-list);
+                    clicked => { root.view = Math.mod(root.view + 1, 3); }
+                }
             }
-            ListView {
+            if root.grid-mode: Flickable {
                 vertical-stretch: 1;
-                for i in root.playlists.length + root.offset: LibraryRow {
+                content-height: ceil(root.count / root.cols) * (root.card-w + 44px);
+                for i in root.count: LibraryCard {
                     property <bool> is-liked: root.show-liked && i == 0;
                     property <int> idx: i - root.offset;
+                    x: GridMath.col(i, root.cols) * root.card-w;
+                    y: GridMath.row(i, root.cols) * (root.card-w + 44px);
+                    card-w: root.card-w;
                     liked: self.is-liked;
+                    kind: self.is-liked ? "playlist" : root.playlists[self.idx].kind;
+                    cover: root.playlists[self.idx].cover;
+                    cover-url: root.playlists[self.idx].cover-url;
+                    name: self.is-liked ? @tr("Liked Songs") : root.playlists[self.idx].name;
+                    subtitle: self.is-liked ? @tr("Playlist • {} songs", root.liked-count) : root.playlists[self.idx].subtitle;
+                    selected: root.selected-id == (self.is-liked ? "liked" : root.playlists[self.idx].id);
+                    clicked => { root.select(self.is-liked ? "playlist" : root.playlists[self.idx].kind, self.is-liked ? "liked" : root.playlists[self.idx].id); }
+                }
+            }
+            if !root.grid-mode: ListView {
+                vertical-stretch: 1;
+                for i in root.count: LibraryRow {
+                    property <bool> is-liked: root.show-liked && i == 0;
+                    property <int> idx: i - root.offset;
+                    mode: root.row-mode;
+                    liked: self.is-liked;
+                    kind: self.is-liked ? "playlist" : root.playlists[self.idx].kind;
+                    type-label: self.kind == "album" ? @tr("Album") : (self.kind == "artist" ? @tr("Artist") : @tr("Playlist"));
                     cover: root.playlists[self.idx].cover;
                     cover-url: root.playlists[self.idx].cover-url;
                     name: self.is-liked ? @tr("Liked Songs") : root.playlists[self.idx].name;

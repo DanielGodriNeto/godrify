@@ -252,6 +252,7 @@ fn main() -> Result<(), slint::PlatformError> {
     math.on_columns(grid::columns);
     math.on_row(grid::row);
     math.on_col(grid::col);
+    math.on_library_columns(library::grid_columns);
     wire_controls(&app, &tx);
     wire_lists(&app, &tx);
     wire_list_view(&app);
@@ -1740,7 +1741,7 @@ fn refresh_library(app: &App) {
     PLAYLISTS.with(|m| m.reset(items));
 }
 
-/// GODRIFY_LIBFILTER=playlists|albums, GODRIFY_LIBQUERY=<texto>, GODRIFY_LIBSORT=alpha|creator: mesmo caminho da UI.
+/// GODRIFY_LIBFILTER=playlists|albums, GODRIFY_LIBQUERY=<texto>, GODRIFY_LIBSORT=alpha|creator, GODRIFY_LIBVIEW=list|compact|grid, GODRIFY_LIBCOLLAPSED=1: mesmo caminho da UI.
 fn open_test_library(app: &App) {
     match std::env::var("GODRIFY_LIBFILTER").as_deref() {
         Ok("playlists") => app.set_lib_filter(1),
@@ -1752,10 +1753,30 @@ fn open_test_library(app: &App) {
         Ok("creator") => app.set_lib_sort(2),
         _ => {}
     }
+    if let Some(mode) = std::env::var("GODRIFY_LIBVIEW").ok().and_then(|v| library::ViewMode::parse(&v)) {
+        app.set_lib_view(mode as i32);
+    }
+    app.set_lib_collapsed(library::collapsed_from_env(std::env::var("GODRIFY_LIBCOLLAPSED").ok().as_deref()));
     if let Ok(q) = std::env::var("GODRIFY_LIBQUERY") {
         app.set_lib_query(q.into());
     }
+    seed_library();
     app.invoke_library_changed();
+}
+
+/// GODRIFY_LIBSEED=1 (com GODRIFY_DRYRUN=1): enche a Library com itens falsos, sem rede.
+fn seed_library() {
+    if std::env::var_os("GODRIFY_LIBSEED").is_none() || std::env::var_os("GODRIFY_DRYRUN").is_none() { return; }
+    let item = |name: &str, kind: &str, creator: &str| PlaylistItem {
+        id: name.into(),
+        name: name.into(),
+        subtitle: format!("{} \u{2022} {creator}", if kind == "album" { "Album" } else { "Playlist" }).into(),
+        kind: kind.into(),
+        creator: creator.into(),
+        ..Default::default()
+    };
+    let rows = [("Road Trip", "playlist", "me"), ("Abbey Road", "album", "The Beatles"), ("Chill Vibes", "playlist", "Ann"), ("Discovery", "album", "Daft Punk"), ("Gym", "playlist", "me"), ("Nevermind", "album", "Nirvana")];
+    LIBRARY.with(|l| l.borrow_mut().extend(rows.iter().map(|(n, k, c)| item(n, k, c))));
 }
 
 fn playlist_card(p: &PlaylistItem) -> CardItem {
