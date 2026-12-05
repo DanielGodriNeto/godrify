@@ -68,7 +68,7 @@ export component ArtistView inherits Panel {
             }
             if root.status != "" : Rectangle {
                 height: 40px;
-                Text { x: 24px; text: root.status; color: Theme.subdued; font-size: 13px; vertical-alignment: center; }
+                Text { x: 24px; text: root.status; color: Theme.subdued; font-size: Theme.font-small; vertical-alignment: center; }
             }
             if root.popular.length > 0 : Rectangle {
                 height: 48px;

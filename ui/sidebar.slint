@@ -32,7 +32,7 @@ component LibraryRow inherits Rectangle {
     in property <string> cover-url;
     callback clicked();
     height: 64px;
-    border-radius: 6px;
+    border-radius: Theme.radius-base;
     background: area.has-hover ? #ffffff1a : transparent;
     area := TouchArea { clicked => { root.clicked(); } }
     HorizontalLayout {
