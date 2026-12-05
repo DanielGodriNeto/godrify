@@ -10,7 +10,9 @@ component Chip inherits Rectangle {
     height: 32px;
     width: chip-text.preferred-width + 24px;
     border-radius: Theme.radius-full;
-    background: root.selected ? #ffffff : #ffffff12;
+    animate background { duration: Theme.duration-fast; }
+    background: root.selected ? #ffffff : (chip-area.has-hover ? Theme.chip-hover : Theme.chip-bg);
+    chip-area := TouchArea { }
     chip-text := Text {
         text: root.label;
         color: root.selected ? #000000 : Theme.text;
@@ -175,6 +177,7 @@ export component HomeView inherits Rectangle {
     background: Theme.panel;
     clip: true;
 
+    property <length> margin: root.width >= Theme.home-wide-min ? Theme.home-margin-wide : Theme.home-margin;
     property <int> shortcut-cols: root.width >= 900px ? 4 : (root.width >= 640px ? 3 : 2);
 
     Flickable {
@@ -194,7 +197,7 @@ export component HomeView inherits Rectangle {
             Rectangle {
                 height: 72px;
                 Text {
-                    x: 40px;
+                    x: root.margin;
                     y: 24px;
                     text: root.greeting;
                     color: Theme.text;
@@ -204,7 +207,7 @@ export component HomeView inherits Rectangle {
             }
             HorizontalLayout {
                 height: 48px;
-                padding-left: 40px;
+                padding-left: root.margin;
                 spacing: Theme.gap;
                 alignment: start;
                 Chip { label: @tr("All"); selected: true; }
@@ -212,8 +215,8 @@ export component HomeView inherits Rectangle {
                 Chip { label: @tr("Podcasts"); selected: false; }
             }
             VerticalLayout {
-                padding-left: 40px;
-                padding-right: 40px;
+                padding-left: root.margin;
+                padding-right: root.margin;
                 padding-bottom: Theme.spacing-looser-2;
                 spacing: Theme.spacing-looser-2;
                 Rectangle {

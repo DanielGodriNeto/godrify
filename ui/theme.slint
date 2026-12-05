@@ -8,6 +8,12 @@ export global Theme {
     out property <color> highlight: #2a2a2a;        // background-elevated-highlight
     out property <color> hover: #ffffff1a;          // background-tinted-base
     out property <color> track-bg: #ffffff4d;       // sem token na referencia, mantido
+    out property <color> track-selected: #ffffff24; // linha selecionada
+    out property <color> track-hover: #ffffff1a;    // linha em hover
+    out property <color> progress-track: #ffffff1a; // trilho de progresso/volume
+    out property <color> chip-bg: #ffffff1a;        // chip nao selecionado
+    out property <color> chip-hover: #ffffff24;     // hover do chip (valor nao medido)
+    out property <color> header-overlay: #00000099; // preto 60% sobre o degrade do cabecalho
 
     out property <color> background-base: #121212;
     out property <color> background-highlight: #1f1f1f;
@@ -66,6 +72,12 @@ export global Theme {
     out property <length> sidebar-width: 232px;
     out property <length> topbar-height: 64px;
     out property <length> player-height: 72px;
+    out property <length> header-band-h: 232px;     // degrade do cabecalho de lista
+    out property <length> action-bar-h: 56px;       // barra de acoes sob o cabecalho
+    out property <length> action-bar-pad-y: 12px;
+    out property <length> home-margin: 16px;        // margem lateral da home
+    out property <length> home-margin-wide: 24px;   // a partir de home-wide-min
+    out property <length> home-wide-min: 1024px;
 
     // Raios
     out property <length> radius-sm: 2px;
@@ -74,6 +86,7 @@ export global Theme {
     out property <length> radius-full: 9999px;
 
     // Duracoes de animacao
+    out property <duration> duration-fast: 100ms;
     out property <duration> duration-short: 150ms;   // shortest-3
     out property <duration> duration-medium: 250ms;  // short-1
     out property <duration> duration-long: 300ms;    // short-2

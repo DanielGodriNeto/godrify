@@ -19,7 +19,7 @@ export component TrackRow inherits Rectangle {
     callback context(length, length);
     height: 56px;
     border-radius: Theme.radius-small;
-    background: root.selected ? Theme.track-bg : (root.hot ? Theme.hover : transparent);
+    background: root.selected ? Theme.track-selected : (root.hot ? Theme.track-hover : transparent);
     area := TouchArea {
         clicked => { root.clicked(); }
         pointer-event(e) => {
@@ -194,7 +194,7 @@ export component TrackList inherits Panel {
     property <int> selected-index: -1;
 
     // Altura do cabecalho (capa, acoes, titulos das colunas, status); as linhas vem logo abaixo.
-    property <length> header-h: 276px + 88px + 36px + (root.status != "" ? 40px : 0px);
+    property <length> header-h: 276px + Theme.action-bar-h + 2 * Theme.action-bar-pad-y + 36px + (root.status != "" ? 40px : 0px);
     // So as linhas visiveis existem: `slots` instancias reaproveitadas, que seguem a rolagem.
     property <int> first: Math.max(0, Math.floor((-flick.content-y - root.header-h) / 56px));
     property <int> slots: Math.ceil(flick.height / 56px) + 2;
@@ -204,8 +204,13 @@ export component TrackList inherits Panel {
         // Faixa de gradiente atras do cabecalho e da barra de acoes.
         Rectangle {
             y: 0px;
-            height: 364px;
+            height: Theme.header-band-h;
             background: @linear-gradient(180deg, root.is-liked ? #5038a0 : root.header-color 0%, Theme.background-base 100%);
+        }
+        Rectangle {
+            y: 0px;
+            height: Theme.header-band-h;
+            background: @linear-gradient(180deg, Theme.header-overlay 0%, #00000000 100%);
         }
         content := VerticalLayout {
             width: root.width;
@@ -250,14 +255,15 @@ export component TrackList inherits Panel {
                 }
             }
             Rectangle {
-                height: 88px;
+                height: Theme.action-bar-h + 2 * Theme.action-bar-pad-y;
                 HorizontalLayout {
                     padding-left: 24px;
                     padding-right: 24px;
+                    padding-top: Theme.action-bar-pad-y;
+                    padding-bottom: Theme.action-bar-pad-y;
                     spacing: 24px;
                     alignment: start;
                     PlayButton {
-                        y: 16px;
                         clicked => { root.play-all(); }
                     }
                     Rectangle {
