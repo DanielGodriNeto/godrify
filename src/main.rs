@@ -5,6 +5,7 @@ mod library;
 mod listsort;
 mod titlebar;
 mod spotify;
+mod volume;
 
 use covers::Covers;
 use slint::{Color, Image, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -175,7 +176,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let app = App::new()?;
     let (tx, rx) = std::sync::mpsc::channel::<Cmd>();
     app.set_status("Connecting to Spotify...".into());
-    app.set_volume(0.5);
+    show_volume(&app, 0.5);
     app.set_tracks(ModelRc::from(TRACKS.with(|m| m.model.clone())));
     app.set_queue(ModelRc::from(QUEUE.with(|m| m.model.clone())));
     app.set_playlists(ModelRc::from(PLAYLISTS.with(|m| m.model.clone())));
@@ -295,6 +296,9 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
         }
         Err(_) => {}
     }
+    if let Some(v) = std::env::var("GODRIFY_VOLUME").ok().and_then(|v| v.parse::<u8>().ok()).filter(|_| std::env::var_os("GODRIFY_DRYRUN").is_some()) {
+        show_volume(app, v.min(100) as f32 / 100.0);
+    }
     let delay = std::env::var("GODRIFY_SNAPSHOT_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(8000);
     let weak = app.as_weak();
     let timer = Timer::default();
@@ -400,6 +404,16 @@ fn open_test_showall(app: &App, spec: &str) {
     app.invoke_navigate("grid".into(), "Discography".into());
 }
 
+fn current_pct(app: &App) -> u8 {
+    (app.get_volume() * 100.0).round() as u8
+}
+
+/// Atualiza volume e nivel do icone juntos.
+fn show_volume(app: &App, v: f32) {
+    app.set_volume(v);
+    app.set_volume_level(volume::icon_level((v * 100.0).round() as u8));
+}
+
 /// Seek, volume, shuffle, repeat e like: atualiza a UI na hora e manda o comando.
 fn wire_controls(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let (w, t) = (app.as_weak(), tx.clone());
@@ -414,15 +428,31 @@ fn wire_controls(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
         });
     });
 
-    let (w, t) = (app.as_weak(), tx.clone());
-    let debounce = Timer::default();
-    app.on_set_volume(move |v| {
-        hold();
-        if let Some(app) = w.upgrade() { app.set_volume(v); }
-        let t = t.clone();
-        debounce.start(TimerMode::SingleShot, Duration::from_millis(150), move || {
-            let _ = t.send(Cmd::Volume((v * 100.0).round() as u8));
-        });
+    let debounce = Rc::new(Timer::default());
+    let stored = Rc::new(Cell::new(None::<u8>));
+    let send_volume = {
+        let (w, t, debounce) = (app.as_weak(), tx.clone(), debounce.clone());
+        Rc::new(move |pct: u8| {
+            hold();
+            if let Some(app) = w.upgrade() { show_volume(&app, pct as f32 / 100.0); }
+            let t = t.clone();
+            debounce.start(TimerMode::SingleShot, Duration::from_millis(150), move || {
+                let _ = t.send(Cmd::Volume(pct));
+            });
+        })
+    };
+    let send = send_volume.clone();
+    app.on_set_volume(move |v| send((v * 100.0).round() as u8));
+    let (w, send) = (app.as_weak(), send_volume.clone());
+    app.on_toggle_mute(move || {
+        let Some(app) = w.upgrade() else { return };
+        let (pct, keep) = volume::toggle_mute(current_pct(&app), stored.get());
+        stored.set(keep);
+        send(pct);
+    });
+    let (w, send) = (app.as_weak(), send_volume);
+    app.on_wheel_volume(move |d| {
+        if let Some(app) = w.upgrade() { send(volume::wheel_step(current_pct(&app), d)); }
     });
 
     let (w, t) = (app.as_weak(), tx.clone());
@@ -1122,7 +1152,7 @@ fn apply_now(app: &App, now: spotify::Now, liked: bool, covers: &Covers) {
         app.set_shuffle(now.shuffle);
         app.set_repeat_mode(now.repeat);
         app.set_now_liked(liked);
-        if let Some(v) = now.volume { app.set_volume(v); }
+        if let Some(v) = now.volume { show_volume(app, v); }
     }
     if app.get_now_cover_url() != now.row.cover_url.as_str() {
         app.set_now_cover_url(now.row.cover_url.as_str().into());

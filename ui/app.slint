@@ -28,6 +28,7 @@ export component App inherits Window {
     in-out property <bool> shuffle;
     in-out property <int> repeat-mode;
     in-out property <float> volume;
+    in-out property <int> volume-level: 2;
     in-out property <bool> now-liked;
     in-out property <image> now-cover;
     in-out property <string> now-cover-url;
@@ -108,6 +109,8 @@ export component App inherits Window {
     callback previous();
     callback seek(int);
     callback set-volume(float);
+    callback toggle-mute();
+    callback wheel-volume(int);
     callback toggle-shuffle();
     callback cycle-repeat();
     callback toggle-like();
@@ -337,11 +340,14 @@ export component App inherits Window {
             shuffle: root.shuffle;
             repeat-mode: root.repeat-mode;
             volume: root.volume;
+            volume-level: root.volume-level;
             liked: root.now-liked;
             cover: root.now-cover;
             previous => { root.previous(); }
             seek(ms) => { root.seek(ms); }
             set-volume(v) => { root.set-volume(v); }
+            toggle-mute => { root.toggle-mute(); }
+            wheel-volume(d) => { root.wheel-volume(d); }
             toggle-shuffle => { root.toggle-shuffle(); }
             cycle-repeat => { root.cycle-repeat(); }
             toggle-like => { root.toggle-like(); }

@@ -92,6 +92,7 @@ export component PlayerBar inherits Rectangle {
     in property <bool> shuffle;
     in property <int> repeat-mode;
     in property <float> volume;
+    in property <int> volume-level;
     in property <bool> liked;
     in property <image> cover;
     callback toggle();
@@ -99,6 +100,8 @@ export component PlayerBar inherits Rectangle {
     callback previous();
     callback seek(int);
     callback set-volume(float);
+    callback toggle-mute();
+    callback wheel-volume(int);
     callback toggle-shuffle();
     callback cycle-repeat();
     callback toggle-like();
@@ -118,7 +121,6 @@ export component PlayerBar inherits Rectangle {
         devices-popup.show();
     }
 
-    property <float> last-volume: 0.5;
     height: Theme.player-height;
 
     pure function fmt(ms: int) -> string {
@@ -214,20 +216,20 @@ export component PlayerBar inherits Rectangle {
                 clicked => { root.show-devices(); }
             }
             IconButton {
-                shape: root.volume <= 0 ? Shapes.volume-off : (root.volume < 1.0 / 3.0 ? Shapes.volume-low : (root.volume < 2.0 / 3.0 ? Shapes.volume-medium : Shapes.volume-high));
-                clicked => {
-                    if (root.volume > 0) {
-                        root.last-volume = root.volume;
-                        root.set-volume(0);
-                    } else {
-                        root.set-volume(root.last-volume > 0 ? root.last-volume : 0.5);
-                    }
-                }
+                shape: root.volume-level == 0 ? Shapes.volume-off : (root.volume-level == 1 ? Shapes.volume-low : (root.volume-level == 2 ? Shapes.volume-medium : Shapes.volume-high));
+                clicked => { root.toggle-mute(); }
             }
-            VerticalLayout {
-                alignment: center;
+            TouchArea {
                 width: 93px;
-                Slider { live: true; value: root.volume; changed(f) => { root.set-volume(f); } }
+                scroll-event(e) => {
+                    if (e.delta-y == 0px) { return reject; }
+                    root.wheel-volume(e.delta-y > 0px ? 5 : -5);
+                    return accept;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Slider { live: true; value: root.volume; changed(f) => { root.set-volume(f); } }
+                }
             }
         }
     }
