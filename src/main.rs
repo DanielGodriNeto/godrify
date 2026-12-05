@@ -1,4 +1,5 @@
 mod covers;
+mod grid;
 mod library;
 mod titlebar;
 mod spotify;
@@ -222,6 +223,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some(app) = w.upgrade() else { return };
         if open { let _ = t.send(Cmd::Npv(app.get_now_artist_id().to_string())); }
     });
+    let math = app.global::<GridMath>();
+    math.on_columns(grid::columns);
+    math.on_row(grid::row);
+    math.on_col(grid::col);
     wire_controls(&app, &tx);
     wire_lists(&app, &tx);
     wire_nav(&app, &tx);
@@ -343,10 +348,11 @@ fn seed_npv(app: &App) {
     app.set_npv_open(true);
 }
 
-/// GODRIFY_VIEW=liked | album:<id> | playlist:<id> | artist:<id> | search:<texto>: abre a vista pelo mesmo caminho da UI.
+/// GODRIFY_VIEW=liked | album:<id> | playlist:<id> | artist:<id> | search:<texto> | showall:artist:<id>:<popular|albums|singles|compilations>: abre a vista pelo mesmo caminho da UI.
 fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let Ok(view) = std::env::var("GODRIFY_VIEW") else { return };
     let page = match view.split_once(':') {
+        Some(("showall", spec)) => return open_test_showall(app, spec),
         Some(("search", q)) => {
             app.set_search_query(q.into());
             app.invoke_search(q.into());
@@ -358,6 +364,16 @@ fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
         _ => return eprintln!("GODRIFY_VIEW ignorado: {view}"),
     };
     show(app, tx, &(page.0.to_owned(), page.1.to_owned()));
+}
+
+/// `artist:<id>:<chip>`: abre o artista, escolhe o chip e clica em "Show all" da discografia.
+fn open_test_showall(app: &App, spec: &str) {
+    let parts: Vec<&str> = spec.split(':').collect();
+    let ["artist", id, chip] = parts[..] else { return eprintln!("GODRIFY_VIEW showall ignorado: {spec}") };
+    let Some(i) = ["popular", "albums", "singles", "compilations"].iter().position(|c| *c == chip) else { return eprintln!("chip desconhecido: {chip}") };
+    app.invoke_navigate("artist".into(), id.into());
+    app.invoke_disco_filter_selected(i as i32);
+    app.invoke_navigate("grid".into(), "Discography".into());
 }
 
 /// Seek, volume, shuffle, repeat e like: atualiza a UI na hora e manda o comando.
@@ -557,12 +573,29 @@ fn show(app: &App, tx: &std::sync::mpsc::Sender<Cmd>, (view, id): &Page) {
         "library" => open_library(app, tx, id),
         "album" => open_album(app, tx, id),
         "artist" => open_artist(app, tx, id),
+        "grid" => open_grid(app, id),
         _ => {}
     }
     app.set_view(view.as_str().into());
     let (pos, len) = HISTORY.with(|h| (h.borrow().pos, h.borrow().pages.len()));
     app.set_can_back(pos > 0);
     app.set_can_forward(pos + 1 < len);
+}
+
+/// Pagina "Show all": o titulo da prateleira escolhe o modelo (o mesmo da prateleira, entao capas e chips seguem valendo).
+fn open_grid(app: &App, title: &str) {
+    let source = match title {
+        "Recently played" => &RECENT,
+        "Your playlists" => &PLAYLIST_CARDS,
+        "Your top artists" => &ARTISTS,
+        "Artists" => &FOUND_ARTISTS,
+        "Albums" => &FOUND_ALBUMS,
+        "Playlists" => &FOUND_PLAYLISTS,
+        "Discography" => &DISCO,
+        _ => return eprintln!("grade desconhecida: {title}"),
+    };
+    app.set_grid_title(title.into());
+    app.set_grid_items(ModelRc::from(source.with(|m| m.model.clone())));
 }
 
 /// Zera a lista de faixas e invalida cargas antigas; devolve a nova geracao.

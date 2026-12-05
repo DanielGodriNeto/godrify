@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icon, Shapes, CoverPlaceholder } from "icons.slint";
-import { Chip } from "shared.slint";
+import { Chip, GridMath } from "shared.slint";
 
 export struct CardItem { id: string, kind: string, title: string, subtitle: string, cover: image, cover-url: string }
 export struct Shelf { title: string, items: [CardItem] }
@@ -134,8 +134,9 @@ export component ShelfSection inherits VerticalLayout {
     in property <Shelf> shelf;
     callback item-open(string, string);
     callback item-play(string, string);
+    callback show-all();
     // Uma fileira so: tantos cards de ~180px quanto couberem, todos com a mesma largura.
-    property <int> fit: Math.max(1, Math.floor(root.width / 180px));
+    property <int> fit: GridMath.columns(root.width);
     property <length> card-w: root.width / root.fit;
     spacing: Theme.spacing-tighter;
     HorizontalLayout {
@@ -151,6 +152,7 @@ export component ShelfSection inherits VerticalLayout {
         }
         Rectangle { horizontal-stretch: 1; }
         Rectangle {
+            visible: root.shelf.items.length > root.fit;
             width: see-all-text.preferred-width;
             see-all-text := Text {
                 text: @tr("Show all");
@@ -159,7 +161,7 @@ export component ShelfSection inherits VerticalLayout {
                 font-weight: Theme.font-weight-bold;
                 vertical-alignment: center;
             }
-            see-all := TouchArea { }
+            see-all := TouchArea { clicked => { root.show-all(); } }
         }
     }
     Rectangle {
@@ -185,6 +187,7 @@ export component HomeView inherits Rectangle {
     in property <[Shelf]> shelves;
     callback open(string, string);
     callback play(string, string);
+    callback show-all(string);
 
     background: Theme.panel;
     clip: true;
@@ -247,6 +250,7 @@ export component HomeView inherits Rectangle {
                     shelf: shelf;
                     item-open(id, kind) => { root.open(id, kind); }
                     item-play(id, kind) => { root.play(id, kind); }
+                    show-all => { root.show-all(shelf.title); }
                 }
             }
         }

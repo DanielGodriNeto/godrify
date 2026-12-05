@@ -1,7 +1,7 @@
 import { Theme, TitleFit } from "theme.slint";
 import { Panel } from "panel.slint";
 import { TrackItem, TrackRow } from "tracklist.slint";
-import { Chip, PlayButton } from "shared.slint";
+import { Chip, PlayButton, GridMath } from "shared.slint";
 import { CardItem, ShelfCard } from "home.slint";
 
 export component ArtistView inherits Panel {
@@ -18,6 +18,7 @@ export component ArtistView inherits Panel {
     callback play-track(string);
     callback open-album(string);
     callback play-album(string);
+    callback show-all();
     in property <int> filter;
     // Desloca a pagina (px, so para testes por variavel de ambiente).
     in property <float> scroll;
@@ -126,6 +127,22 @@ export component ArtistView inherits Panel {
                     font-weight: Theme.font-weight-bold;
                     vertical-alignment: center;
                 }
+                Text {
+                    x: parent.width - self.width - 24px;
+                    visible: root.albums.length > disco.fit;
+                    text: @tr("Show all");
+                    color: disco-all.has-hover ? Theme.text : Theme.subdued;
+                    font-size: Theme.font-small;
+                    font-weight: Theme.font-weight-bold;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+                disco-all := TouchArea {
+                    x: parent.width - 120px;
+                    width: 120px;
+                    enabled: root.albums.length > disco.fit;
+                    clicked => { root.show-all(); }
+                }
             }
             HorizontalLayout {
                 height: 32px;
@@ -145,7 +162,7 @@ export component ArtistView inherits Panel {
                 padding-top: 16px;
                 padding-bottom: 32px;
                 // Uma fileira so: tantos cards de ~180px quanto couberem.
-                property <int> fit: Math.max(1, Math.floor((self.width - 48px) / 180px));
+                property <int> fit: GridMath.columns(self.width - 48px);
                 property <length> card-w: (self.width - 48px) / self.fit;
                 Rectangle {
                     height: disco.card-w + 78px;

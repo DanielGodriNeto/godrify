@@ -31,6 +31,7 @@ export component SearchView inherits Panel {
     callback play-track(string);
     callback open(string, string);
     callback play(string, string);
+    callback show-all(string);
     // "All" ou o titulo de uma categoria ("Songs", "Artists", "Albums", "Playlists").
     property <string> filter: "All";
     changed query => { root.filter = "All"; }
@@ -96,6 +97,7 @@ export component SearchView inherits Panel {
                         padding-bottom: 16px;
                         item-open(id, kind) => { root.open(id, kind); }
                         item-play(id, kind) => { root.play(id, kind); }
+                        show-all => { root.show-all(shelf.title); }
                     }
                 }
             }

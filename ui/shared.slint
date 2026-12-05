@@ -2,6 +2,13 @@ import { Theme } from "theme.slint";
 import { Icon, Shapes } from "icons.slint";
 
 // Pilula de filtro. idle/hover-bg: cores do fundo nao selecionado.
+// Implementado em Rust (src/grid.rs) para ser testavel: colunas e posicao dos cards.
+export global GridMath {
+    pure callback columns(length) -> int;
+    pure callback row(int, int) -> int;
+    pure callback col(int, int) -> int;
+}
+
 export component Chip inherits Rectangle {
     in property <string> label;
     in property <bool> selected;

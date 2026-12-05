@@ -9,10 +9,12 @@ import { RightPanel } from "rightpanel.slint";
 import { NowPlayingView } from "nowplaying.slint";
 import { ArtistView } from "artist.slint";
 import { HomeView, CardItem, Shelf } from "home.slint";
+import { GridView } from "grid.slint";
+import { GridMath } from "shared.slint";
 
 export struct MenuEntry { label: string, action: string }
 
-export { TrackItem, PlaylistItem, CardItem, Shelf, DeviceItem }
+export { TrackItem, PlaylistItem, CardItem, Shelf, DeviceItem, GridMath }
 
 export component App inherits Window {
     in-out property <[TrackItem]> tracks;
@@ -73,6 +75,8 @@ export component App inherits Window {
     in-out property <float> artist-scroll;
     callback disco-filter-selected(int);
     in-out property <[Shelf]> search-shelves;
+    in-out property <string> grid-title;
+    in-out property <[CardItem]> grid-items;
     in-out property <string> greeting;
     in-out property <[CardItem]> shortcuts;
     in-out property <[Shelf]> shelves;
@@ -212,6 +216,13 @@ export component App inherits Window {
                     shelves: root.shelves;
                     open(id, kind) => { root.open-card(id, kind); }
                     play(id, kind) => { root.play-card(id, kind); }
+                    show-all(title) => { root.navigate("grid", title); }
+                }
+                if root.view == "grid" : GridView {
+                    title: root.grid-title;
+                    items: root.grid-items;
+                    open(id, kind) => { root.open-card(id, kind); }
+                    play(id, kind) => { root.play-card(id, kind); }
                 }
                 if root.view == "library" || root.view == "album" : TrackList {
                     tracks: root.tracks;
@@ -250,6 +261,7 @@ export component App inherits Window {
                     play-track(uri) => { root.play-popular(uri); }
                     open-album(id) => { root.navigate("album", id); }
                     play-album(id) => { root.play-context("spotify:album:" + id); }
+                    show-all => { root.navigate("grid", "Discography"); }
                 }
                 if root.view == "search" : SearchView {
                     results: root.search-results;
@@ -259,6 +271,7 @@ export component App inherits Window {
                     shelves: root.search-shelves;
                     open(id, kind) => { root.open-card(id, kind); }
                     play(id, kind) => { root.play-card(id, kind); }
+                    show-all(title) => { root.navigate("grid", title); }
                 }
             }
             if root.npv-open : NowPlayingView {
