@@ -1271,6 +1271,13 @@ fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
         app.set_artist_color(color);
     }
     TOP.with(|m| m.apply(url, &img));
+    let found = app.get_search_results();
+    for i in 0..found.row_count() {
+        if let Some(mut t) = found.row_data(i).filter(|t| t.cover_url == url) {
+            t.cover = img.clone();
+            found.set_row_data(i, t);
+        }
+    }
     RECENT_SEARCHES.with(|m| m.apply(url, &img));
     POPULAR.with(|m| m.apply(url, &img));
     DISCO.with(|m| m.apply(url, &img));
@@ -1515,7 +1522,7 @@ fn run_search(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
             Ok(d) => (d, String::new()),
             Err(e) => (spotify::SearchData::default(), format!("Search failed: {e}")),
         };
-        let cards = data.artists.iter().map(|a| &a.cover_url).chain(data.albums.iter().map(|a| &a.cover_url)).chain(data.playlists.iter().map(|p| &p.cover_url));
+        let cards = data.artists.iter().map(|a| &a.cover_url).chain(data.albums.iter().map(|a| &a.cover_url)).chain(data.playlists.iter().map(|p| &p.cover_url)).chain(data.tracks.iter().map(|t| &t.cover_url));
         cards.for_each(|u| covers.request(u));
         show_search(&app, data, msg, &covers);
     });

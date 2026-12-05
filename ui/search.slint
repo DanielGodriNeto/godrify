@@ -15,7 +15,7 @@ component SongRow inherits Rectangle {
     HorizontalLayout {
         padding: 8px;
         spacing: 12px;
-        Rectangle { width: 40px; height: 40px; border-radius: Theme.radius-small; background: #333333; }
+        Rectangle { width: 40px; height: 40px; border-radius: Theme.radius-small; background: #333333; clip: true; Image { source: root.track.cover; width: 100%; height: 100%; image-fit: ImageFit.cover; } }
         VerticalLayout {
             alignment: center;
             Text { text: root.track.title; color: Theme.text; font-size: 16px; overflow: elide; }
