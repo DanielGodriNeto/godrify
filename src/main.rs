@@ -124,6 +124,8 @@ thread_local! {
     static FOUND_PLAYLISTS: Indexed<CardItem> = Indexed::default();
     static SEARCH_SHELVES: Rc<VecModel<Shelf>> = Rc::default();
     /// Cor de destaque de cada capa ja decodificada (url -> cor), para os cabecalhos.
+    /// Mini player: criado no primeiro clique do botao, depois so mostrado/escondido.
+    static MINI: RefCell<Option<MiniPlayer>> = const { RefCell::new(None) };
     static COLORS: RefCell<HashMap<String, Color>> = RefCell::default();
     static HISTORY: RefCell<History> = RefCell::new(History { pages: vec![("home".into(), String::new())], pos: 0 });
     /// URI do contexto da lista aberta (`liked` = Liked Songs, que nao tem contexto na API).
@@ -236,6 +238,7 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_nav(&app, &tx);
     wire_chips(&app, &tx);
     wire_menus(&app, &tx);
+    wire_mini(&app);
     let _ = tx.send(Cmd::Load("liked".into(), LOAD_GEN.load(Ordering::Relaxed)));
     CONTEXT.with(|c| *c.borrow_mut() = "liked".into());
 
@@ -248,12 +251,19 @@ fn main() -> Result<(), slint::PlatformError> {
         let pos = base.saturating_add(since.elapsed().as_millis() as i32);
         let dur = app.get_duration_ms();
         app.set_position_ms(if dur > 0 { pos.min(dur) } else { pos });
+        sync_mini(&app);
     });
 
     thread::spawn(move || worker(weak, rx, covers));
     titlebar::darken(app.window());
     let _snapshot = snapshot_hook(&app, &tx);
+    let _mini = mini_hook(&app);
     let _keys = keys_hook(&app);
+    // Fechar a janela principal encerra o app mesmo com o mini player aberto.
+    app.window().on_close_requested(|| {
+        let _ = slint::quit_event_loop();
+        slint::CloseRequestResponse::HideWindow
+    });
     app.run()
 }
 
@@ -1047,12 +1057,96 @@ fn apply_now(app: &App, now: spotify::Now, liked: bool, covers: &Covers) {
         app.set_now_cover(Image::default());
         covers.request(&now.row.cover_url);
     }
+    sync_mini(app);
+}
+
+/// Copia o estado de "tocando agora" do App para o mini player (se aberto). Sem rede.
+fn sync_mini(app: &App) {
+    MINI.with(|m| {
+        let m = m.borrow();
+        let Some(mini) = m.as_ref() else { return };
+        mini.set_now_title(app.get_now_title());
+        mini.set_now_artist(app.get_now_artist());
+        mini.set_playing(app.get_playing());
+        mini.set_position_ms(app.get_position_ms());
+        mini.set_duration_ms(app.get_duration_ms());
+        mini.set_liked(app.get_now_liked());
+        mini.set_cover(app.get_now_cover());
+    });
+}
+
+/// Botao da barra: cria o mini player na primeira vez; os botoes dele chamam os mesmos callbacks do App (mesmos Cmd).
+fn wire_mini(app: &App) {
+    let w = app.as_weak();
+    app.on_mini_toggled(move |open| {
+        let Some(app) = w.upgrade() else { return };
+        if let Err(e) = set_mini_visible(&app, open) {
+            eprintln!("mini player: {e}");
+            app.set_mini_open(false);
+        }
+    });
+}
+
+fn set_mini_visible(app: &App, open: bool) -> Result<(), slint::PlatformError> {
+    if !open {
+        return MINI.with(|m| m.borrow().as_ref().map_or(Ok(()), |mini| mini.hide()));
+    }
+    if MINI.with(|m| m.borrow().is_none()) {
+        let mini = MiniPlayer::new()?;
+        let a = app.as_weak();
+        mini.on_toggle({ let a = a.clone(); move || { if let Some(a) = a.upgrade() { a.invoke_toggle(); } } });
+        mini.on_next({ let a = a.clone(); move || { if let Some(a) = a.upgrade() { a.invoke_next(); } } });
+        mini.on_previous({ let a = a.clone(); move || { if let Some(a) = a.upgrade() { a.invoke_previous(); } } });
+        mini.on_seek({ let a = a.clone(); move |ms| { if let Some(a) = a.upgrade() { a.invoke_seek(ms); } } });
+        mini.on_toggle_like({ let a = a.clone(); move || { if let Some(a) = a.upgrade() { a.invoke_toggle_like(); } } });
+        mini.window().on_close_requested(move || {
+            if let Some(a) = a.upgrade() { a.set_mini_open(false); }
+            slint::CloseRequestResponse::HideWindow
+        });
+        MINI.with(|m| *m.borrow_mut() = Some(mini));
+    }
+    sync_mini(app);
+    MINI.with(|m| m.borrow().as_ref().map_or(Ok(()), |mini| mini.show()))
+}
+
+/// GODRIFY_MINI=<png> (com GODRIFY_DRYRUN=1): abre o mini player com dados falsos, salva o print dele e sai.
+/// Rode so com stealth-run -Desktop: a janela e sempre-no-topo.
+fn mini_hook(app: &App) -> Option<Timer> {
+    let path = std::env::var("GODRIFY_MINI").ok()?;
+    let mut px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(300, 300);
+    for (i, p) in px.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = ((i % 300) as u8, (i / 300) as u8);
+        *p = slint::Rgba8Pixel { r: x / 2 + 40, g: y / 3 + 60, b: 160, a: 255 };
+    }
+    app.set_now_title("Seeded Track With A Rather Long Title That Must Elide".into());
+    app.set_now_artist("An Extremely Long Artist Name, Another Artist".into());
+    app.set_now_cover(Image::from_rgba8(px));
+    app.set_duration_ms(240_000);
+    app.set_position_ms(90_000);
+    app.set_now_liked(true);
+    app.set_mini_open(true);
+    app.invoke_mini_toggled(true);
+    let timer = Timer::default();
+    timer.start(TimerMode::SingleShot, Duration::from_millis(1500), move || {
+        let snap = MINI.with(|m| m.borrow().as_ref().map(|mini| mini.window().take_snapshot()));
+        match snap {
+            Some(Ok(b)) => match image::save_buffer(&path, slint::SharedPixelBuffer::as_bytes(&b), b.width(), b.height(), image::ColorType::Rgba8) {
+                Ok(()) => eprintln!("mini snapshot saved: {path}"),
+                Err(e) => eprintln!("mini snapshot failed: {e}"),
+            },
+            Some(Err(e)) => eprintln!("mini snapshot failed: {e}"),
+            None => eprintln!("mini snapshot failed: no mini window"),
+        }
+        let _ = slint::quit_event_loop();
+    });
+    Some(timer)
 }
 
 fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
     COLORS.with(|c| c.borrow_mut().insert(url.to_owned(), color));
     if app.get_now_cover_url() == url {
         app.set_now_cover(img.clone());
+        sync_mini(app);
     }
     if app.get_list_cover_url() == url {
         app.set_list_cover(img.clone());

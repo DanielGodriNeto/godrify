@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Sidebar, PlaylistItem } from "sidebar.slint";
 import { TrackList, TrackItem } from "tracklist.slint";
 import { PlayerBar, DeviceItem } from "playerbar.slint";
+export { MiniPlayer } from "miniplayer.slint";
 import { TopBar } from "topbar.slint";
 import { SearchView } from "search.slint";
 import { RightPanel } from "rightpanel.slint";
@@ -106,6 +107,8 @@ export component App inherits Window {
     callback toggle-like();
     callback queue-toggled(bool);
     callback npv-toggled(bool);
+    in-out property <bool> mini-open;
+    callback mini-toggled(bool);
     out property <bool> search-focused: topbar.search-focused;
     in-out property <[MenuEntry]> menu-items;
     in-out property <[DeviceItem]> devices;
@@ -330,6 +333,8 @@ export component App inherits Window {
             cycle-repeat => { root.cycle-repeat(); }
             toggle-like => { root.toggle-like(); }
             open-artist => { if (root.now-artist-id != "") { root.navigate("artist", root.now-artist-id); } }
+            mini-active: root.mini-open;
+            open-mini => { root.mini-open = !root.mini-open; root.mini-toggled(root.mini-open); }
             npv-active: root.npv-open;
             open-npv => {
                 root.npv-open = !root.npv-open;

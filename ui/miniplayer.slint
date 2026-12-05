@@ -1,0 +1,65 @@
+import { Theme } from "theme.slint";
+import { Shapes } from "icons.slint";
+import { PlayButton } from "shared.slint";
+import { IconButton, Slider } from "playerbar.slint";
+
+// Mini player: janela pequena sempre no topo. Os dados vem do App (ver sync_mini em main.rs).
+export component MiniPlayer inherits Window {
+    in property <string> now-title;
+    in property <string> now-artist;
+    in property <bool> playing;
+    in property <int> position-ms;
+    in property <int> duration-ms;
+    in property <bool> liked;
+    in property <image> cover;
+    callback toggle();
+    callback next();
+    callback previous();
+    callback seek(int);
+    callback toggle-like();
+
+    title: "Godrify Mini";
+    always-on-top: true;
+    background: Theme.base;
+    preferred-width: 340px;
+    preferred-height: 340px;
+    min-width: 220px;
+    min-height: 220px;
+
+    Image { source: root.cover; width: root.width; height: root.height; image-fit: ImageFit.cover; }
+    Rectangle {
+        y: root.height - self.height;
+        height: 128px;
+        background: @linear-gradient(180deg, #00000000 0%, #000000e6 100%);
+    }
+    VerticalLayout {
+        alignment: end;
+        padding: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Text { text: root.now-title; color: Theme.text; font-size: Theme.font-body; font-weight: Theme.font-weight-bold; overflow: elide; }
+                Text { text: root.now-artist; color: Theme.subdued; font-size: Theme.font-marginal; overflow: elide; }
+            }
+            IconButton {
+                shape: root.liked ? Shapes.heart-filled : Shapes.heart;
+                filled: root.liked;
+                active: root.liked;
+                clicked => { root.toggle-like(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 20px;
+            IconButton { shape: Shapes.previous; filled: true; icon-size: 14px; clicked => { root.previous(); } }
+            PlayButton { playing: root.playing; clicked => { root.toggle(); } }
+            IconButton { shape: Shapes.next; filled: true; icon-size: 14px; clicked => { root.next(); } }
+        }
+        Slider {
+            value: root.duration-ms > 0 ? root.position-ms / root.duration-ms : 0;
+            changed(f) => { root.seek(Math.round(f * root.duration-ms)); }
+        }
+    }
+}

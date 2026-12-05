@@ -3,7 +3,7 @@ import { Icon, Shapes } from "icons.slint";
 import { PlayButton } from "shared.slint";
 
 // Botao so com icone (contorno). active = verde (shuffle/repeat/like ligados).
-component IconButton inherits Rectangle {
+export component IconButton inherits Rectangle {
     in property <string> shape;
     in property <bool> active;
     in property <bool> filled;
@@ -43,7 +43,7 @@ component TimeLabel inherits Text {
 }
 
 // value 0..1. Clique/arrasto escolhe o valor. live: emite durante o arrasto; senao so ao soltar.
-component Slider inherits Rectangle {
+export component Slider inherits Rectangle {
     in property <float> value;
     in property <bool> live;
     callback changed(float);
@@ -104,6 +104,8 @@ export component PlayerBar inherits Rectangle {
     callback toggle-like();
     callback open-queue();
     callback open-npv();
+    callback open-mini();
+    in property <bool> mini-active;
     in property <bool> npv-active;
     callback open-artist();
     callback open-devices();
@@ -205,6 +207,7 @@ export component PlayerBar inherits Rectangle {
             alignment: end;
             spacing: 0px;
             IconButton { shape: Shapes.now-playing-view; active: root.npv-active; clicked => { root.open-npv(); } }
+            IconButton { shape: Shapes.mini-player; active: root.mini-active; clicked => { root.open-mini(); } }
             IconButton { shape: Shapes.queue; clicked => { root.open-queue(); } }
             dev-btn := IconButton {
                 shape: Shapes.devices;
