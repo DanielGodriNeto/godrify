@@ -257,11 +257,15 @@ fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
 /// Seek, volume, shuffle, repeat e like: atualiza a UI na hora e manda o comando.
 fn wire_controls(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let (w, t) = (app.as_weak(), tx.clone());
+    let seek_debounce = Timer::default();
     app.on_seek(move |ms| {
         hold();
         POS_CLOCK.with(|c| c.set((ms, c.get().1.map(|_| Instant::now()))));
         if let Some(app) = w.upgrade() { app.set_position_ms(ms); }
-        let _ = t.send(Cmd::Seek(ms as i64));
+        let t = t.clone();
+        seek_debounce.start(TimerMode::SingleShot, Duration::from_millis(150), move || {
+            let _ = t.send(Cmd::Seek(ms as i64));
+        });
     });
 
     let (w, t) = (app.as_weak(), tx.clone());
@@ -543,6 +547,28 @@ const POLL_IDLE: Duration = Duration::from_secs(1);
 const POLL_AFTER_CMD: Duration = Duration::from_millis(300);
 const POLL_AFTER_TRANSFER: Duration = Duration::from_millis(700);
 
+/// Proximo prazo de poll depois de um comando: `delay` apos agora, mas nunca
+/// alem de POLL_IDLE desde o ultimo poll (rajada continua nao adia o poll para sempre).
+fn next_deadline(now: Instant, last_poll: Instant, delay: Duration) -> Instant {
+    (now + delay).min(last_poll + POLL_IDLE)
+}
+
+/// Retry so se o comando falhou por falta de dispositivo e usou um id em cache (pode estar velho).
+fn should_retry(r: &Result<(), String>, used_cache: bool) -> bool {
+    used_cache && matches!(r, Err(e) if e == spotify::NO_DEVICE)
+}
+
+/// Roda um comando do player com o dispositivo em cache (busca por HTTP se vazio).
+/// Se falhar com NO_DEVICE usando o cache, descarta, busca de novo e tenta uma vez mais.
+fn with_device(sp: &rspotify::AuthCodePkceSpotify, cache: &mut Option<String>, run: impl Fn(Option<&str>) -> Result<(), String>) -> Result<(), String> {
+    let used_cache = cache.is_some();
+    if !used_cache { *cache = spotify::device_id(sp); }
+    let r = run(cache.as_deref());
+    if !should_retry(&r, used_cache) { return r; }
+    *cache = spotify::device_id(sp);
+    run(cache.as_deref())
+}
+
 /// Quanto esperar por um comando antes do proximo poll (0 se o prazo ja passou).
 fn poll_wait(deadline: Instant, now: Instant) -> Duration {
     deadline.saturating_duration_since(now)
@@ -574,7 +600,9 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
     let mut last_uri = String::new();
     let mut liked = false;
     let mut refresh_devices = false;
-    let mut deadline = Instant::now() + POLL_IDLE;
+    let mut dev: Option<String> = None;
+    let mut last_poll = Instant::now();
+    let mut deadline = last_poll + POLL_IDLE;
     loop {
         // Espera um comando ate o prazo do proximo poll; comandos nao bloqueiam o poll.
         match rx.recv_timeout(poll_wait(deadline, Instant::now())) {
@@ -588,8 +616,8 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
                     thread::spawn(move || load_tracks(&sp, &ui, &covers, &id, epoch));
                     Ok(())
                 }
-                Cmd::PlayUris(uris, start) => spotify::play_uris(&sp, &uris, &start),
-                Cmd::PlayContext(uri, start) => spotify::play_context(&sp, &uri, start.as_deref()),
+                Cmd::PlayUris(uris, start) => with_device(&sp, &mut dev, |d| spotify::play_uris(&sp, d, &uris, &start)),
+                Cmd::PlayContext(uri, start) => with_device(&sp, &mut dev, |d| spotify::play_context(&sp, d, &uri, start.as_deref())),
                 Cmd::LoadAlbum(id, epoch) => {
                     let (sp, ui, covers) = (sp.clone(), ui.clone(), covers.clone());
                     thread::spawn(move || load_album(&sp, &ui, &covers, &id, epoch));
@@ -600,15 +628,15 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
                     thread::spawn(move || load_artist(&sp, &ui, &covers, &id, epoch));
                     Ok(())
                 }
-                Cmd::Play(uri) => spotify::play_track(&sp, &uri),
-                Cmd::Toggle => spotify::toggle(&sp, playing),
-                Cmd::Skip(f) => spotify::skip(&sp, f),
+                Cmd::Play(uri) => with_device(&sp, &mut dev, |d| spotify::play_track(&sp, d, &uri)),
+                Cmd::Toggle => with_device(&sp, &mut dev, |d| spotify::toggle(&sp, d, playing)),
+                Cmd::Skip(f) => with_device(&sp, &mut dev, |d| spotify::skip(&sp, d, f)),
                 Cmd::Search(q) => {
                     run_search(&sp, &ui, q);
                     Ok(())
                 }
-                Cmd::Seek(ms) => spotify::seek(&sp, ms),
-                Cmd::Volume(p) => spotify::set_volume(&sp, p),
+                Cmd::Seek(ms) => with_device(&sp, &mut dev, |d| spotify::seek(&sp, d, ms)),
+                Cmd::Volume(p) => with_device(&sp, &mut dev, |d| spotify::set_volume(&sp, d, p)),
                 Cmd::Shuffle(on) => spotify::set_shuffle(&sp, on),
                 Cmd::Repeat(m) => spotify::set_repeat(&sp, m),
                 Cmd::Queue => {
@@ -616,7 +644,7 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
                     Ok(())
                 }
                 Cmd::Enqueue(uris) => {
-                    let r = uris.iter().try_for_each(|u| spotify::enqueue(&sp, u));
+                    let r = with_device(&sp, &mut dev, |d| uris.iter().try_for_each(|u| spotify::enqueue(&sp, d, u)));
                     if QUEUE_OPEN.load(Ordering::Relaxed) { load_queue(&sp, &ui, &covers); }
                     r
                 }
@@ -630,6 +658,7 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
                 Cmd::Transfer(id) => {
                     delay = POLL_AFTER_TRANSFER;
                     refresh_devices = true;
+                    dev = None;
                     spotify::transfer(&sp, &id)
                 }
                 Cmd::Like(uri, like) => {
@@ -639,19 +668,22 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
                 }
             };
             if let Err(e) = r {
+                if e == spotify::NO_DEVICE { dev = None; }
                 set_status(&ui, e);
             }
-            deadline = Instant::now() + delay;
+            deadline = next_deadline(Instant::now(), last_poll, delay);
             continue;
             }
         }
-        deadline = Instant::now() + POLL_IDLE;
+        last_poll = Instant::now();
+        deadline = last_poll + POLL_IDLE;
         if refresh_devices {
             refresh_devices = false;
             if let Err(e) = load_devices(&sp, &ui) { set_status(&ui, e); }
         }
         if let Some(now) = spotify::now_playing(&sp) {
             playing = now.playing;
+            if now.device_id.is_some() { dev.clone_from(&now.device_id); }
             if now.row.uri != last_uri {
                 last_uri = now.row.uri.clone();
                 liked = spotify::is_liked(&sp, &last_uri).unwrap_or(false);
@@ -1029,5 +1061,27 @@ mod tests {
         // Dois comandos seguidos: o prazo do segundo vence, um unico poll depois do ultimo.
         let t1 = t0 + Duration::from_millis(100);
         assert_eq!(poll_wait(t1 + POLL_AFTER_CMD, t1), POLL_AFTER_CMD);
+    }
+
+    #[test]
+    fn next_deadline_caps_deferral() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        // Ocioso (sem comando): o prazo e POLL_IDLE depois do ultimo poll.
+        assert_eq!(poll_wait(t0 + POLL_IDLE, t0), POLL_IDLE);
+        // Rajada curta: um poll 300ms depois do ultimo comando.
+        assert_eq!(next_deadline(t0 + ms(100), t0, POLL_AFTER_CMD), t0 + ms(400));
+        // Rajada longa: nunca mais de POLL_IDLE depois do poll anterior.
+        assert_eq!(next_deadline(t0 + ms(900), t0, POLL_AFTER_CMD), t0 + POLL_IDLE);
+        assert_eq!(next_deadline(t0 + ms(950), t0, POLL_AFTER_TRANSFER), t0 + POLL_IDLE);
+    }
+
+    #[test]
+    fn retry_only_on_no_device_with_cached_id() {
+        let no_dev: Result<(), String> = Err(spotify::NO_DEVICE.into());
+        assert!(should_retry(&no_dev, true));
+        assert!(!should_retry(&no_dev, false));
+        assert!(!should_retry(&Err("boom".into()), true));
+        assert!(!should_retry(&Ok(()), true));
     }
 }

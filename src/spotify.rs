@@ -80,6 +80,8 @@ pub struct Now {
     /// 0 = off, 1 = context, 2 = track
     pub repeat: i32,
     pub volume: Option<f32>,
+    /// Dispositivo ativo segundo o poll (cache do worker).
+    pub device_id: Option<String>,
 }
 
 fn config_dir() -> PathBuf {
@@ -289,7 +291,7 @@ pub fn search(sp: &AuthCodePkceSpotify, query: &str) -> Result<Vec<TrackRow>, St
 }
 
 /// Dispositivo do app oficial: o ativo, senao o primeiro computador.
-fn device_id(sp: &AuthCodePkceSpotify) -> Option<String> {
+pub fn device_id(sp: &AuthCodePkceSpotify) -> Option<String> {
     let devices = sp.device().ok()?;
     devices
         .iter()
@@ -298,15 +300,26 @@ fn device_id(sp: &AuthCodePkceSpotify) -> Option<String> {
         .and_then(|d| d.id.clone())
 }
 
+/// Texto do erro quando nao ha dispositivo ativo (HTTP 404 num comando do player).
+pub const NO_DEVICE: &str = "No active Spotify device. Open the Spotify app";
+
+/// Erro de comando do player: 404 vira `NO_DEVICE` (casado pelo codigo de status, nao pelo texto).
+fn player_err(e: rspotify::ClientError) -> String {
+    match &e {
+        rspotify::ClientError::Http(h) if matches!(&**h, rspotify::http::HttpError::StatusCode(r) if r.status() == 404) => NO_DEVICE.to_owned(),
+        _ => e.to_string(),
+    }
+}
+
 fn track_id(uri: &str) -> Result<PlayableId<'static>, String> {
     Ok(PlayableId::Track(TrackId::from_uri(uri).map_err(|e| e.to_string())?.into_static()))
 }
 
 /// Toca uma lista de URIs (max 100) comecando em `start`.
-pub fn play_uris(sp: &AuthCodePkceSpotify, uris: &[String], start: &str) -> Result<(), String> {
+pub fn play_uris(sp: &AuthCodePkceSpotify, dev: Option<&str>, uris: &[String], start: &str) -> Result<(), String> {
     let ids = uris.iter().map(|u| track_id(u)).collect::<Result<Vec<_>, _>>()?;
-    let dev = device_id(sp).ok_or("Open the Spotify app first")?;
-    sp.start_uris_playback(ids, Some(&dev), Some(Offset::Uri(start.to_owned())), None).map_err(|e| e.to_string())
+    let dev = dev.ok_or(NO_DEVICE)?;
+    sp.start_uris_playback(ids, Some(dev), Some(Offset::Uri(start.to_owned())), None).map_err(player_err)
 }
 
 fn context_id(uri: &str) -> Result<PlayContextId<'static>, String> {
@@ -321,21 +334,20 @@ fn context_id(uri: &str) -> Result<PlayContextId<'static>, String> {
 }
 
 /// Toca um contexto (`spotify:playlist|album|artist:id`), opcionalmente a partir de uma faixa.
-pub fn play_context(sp: &AuthCodePkceSpotify, uri: &str, start: Option<&str>) -> Result<(), String> {
+pub fn play_context(sp: &AuthCodePkceSpotify, dev: Option<&str>, uri: &str, start: Option<&str>) -> Result<(), String> {
     let ctx = context_id(uri)?;
-    let dev = device_id(sp).ok_or("Open the Spotify app first")?;
+    let dev = dev.ok_or(NO_DEVICE)?;
     let offset = start.map(|u| Offset::Uri(u.to_owned()));
-    sp.start_context_playback(ctx, Some(&dev), offset, None).map_err(|e| e.to_string())
+    sp.start_context_playback(ctx, Some(dev), offset, None).map_err(player_err)
 }
 
-pub fn play_track(sp: &AuthCodePkceSpotify, uri: &str) -> Result<(), String> {
-    play_uris(sp, &[uri.to_owned()], uri)
+pub fn play_track(sp: &AuthCodePkceSpotify, dev: Option<&str>, uri: &str) -> Result<(), String> {
+    play_uris(sp, dev, &[uri.to_owned()], uri)
 }
 
 /// Adiciona uma faixa ao fim da fila do player.
-pub fn enqueue(sp: &AuthCodePkceSpotify, uri: &str) -> Result<(), String> {
-    let dev = device_id(sp);
-    sp.add_item_to_queue(track_id(uri)?, dev.as_deref()).map_err(|e| e.to_string())
+pub fn enqueue(sp: &AuthCodePkceSpotify, dev: Option<&str>, uri: &str) -> Result<(), String> {
+    sp.add_item_to_queue(track_id(uri)?, dev).map_err(player_err)
 }
 
 /// Dispositivos Connect disponiveis, o ativo primeiro.
@@ -355,26 +367,22 @@ pub fn transfer(sp: &AuthCodePkceSpotify, id: &str) -> Result<(), String> {
     sp.transfer_playback(id, None).map_err(|e| e.to_string())
 }
 
-pub fn toggle(sp: &AuthCodePkceSpotify, playing: bool) -> Result<(), String> {
-    let dev = device_id(sp);
-    let r = if playing { sp.pause_playback(dev.as_deref()) } else { sp.resume_playback(dev.as_deref(), None) };
-    r.map_err(|e| e.to_string())
+pub fn toggle(sp: &AuthCodePkceSpotify, dev: Option<&str>, playing: bool) -> Result<(), String> {
+    let r = if playing { sp.pause_playback(dev) } else { sp.resume_playback(dev, None) };
+    r.map_err(player_err)
 }
 
-pub fn skip(sp: &AuthCodePkceSpotify, forward: bool) -> Result<(), String> {
-    let dev = device_id(sp);
-    let r = if forward { sp.next_track(dev.as_deref()) } else { sp.previous_track(dev.as_deref()) };
-    r.map_err(|e| e.to_string())
+pub fn skip(sp: &AuthCodePkceSpotify, dev: Option<&str>, forward: bool) -> Result<(), String> {
+    let r = if forward { sp.next_track(dev) } else { sp.previous_track(dev) };
+    r.map_err(player_err)
 }
 
-pub fn seek(sp: &AuthCodePkceSpotify, ms: i64) -> Result<(), String> {
-    let dev = device_id(sp);
-    sp.seek_track(chrono::Duration::milliseconds(ms), dev.as_deref()).map_err(|e| e.to_string())
+pub fn seek(sp: &AuthCodePkceSpotify, dev: Option<&str>, ms: i64) -> Result<(), String> {
+    sp.seek_track(chrono::Duration::milliseconds(ms), dev).map_err(player_err)
 }
 
-pub fn set_volume(sp: &AuthCodePkceSpotify, pct: u8) -> Result<(), String> {
-    let dev = device_id(sp);
-    sp.volume(pct.min(100), dev.as_deref()).map_err(|e| e.to_string())
+pub fn set_volume(sp: &AuthCodePkceSpotify, dev: Option<&str>, pct: u8) -> Result<(), String> {
+    sp.volume(pct.min(100), dev).map_err(player_err)
 }
 
 pub fn set_shuffle(sp: &AuthCodePkceSpotify, on: bool) -> Result<(), String> {
@@ -422,6 +430,7 @@ pub fn now_playing(sp: &AuthCodePkceSpotify) -> Option<Now> {
             RepeatState::Track => 2,
         },
         volume: ctx.device.volume_percent.map(|v| v as f32 / 100.0),
+        device_id: ctx.device.id,
     })
 }
 
