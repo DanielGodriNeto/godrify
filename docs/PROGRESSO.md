@@ -21,9 +21,9 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 ## Fila (prioridade de cima para baixo)
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
-- [ ] F8 Mini player / janela compacta (M)
 
 ## Feito
+- [x] F8 Mini player: janela 340x340 sempre no topo, capa, título, controles, curtir, progresso; botão na barra; hook GODRIFY_MINI (6ac77c9, 2026-12-05). Falta: clique/fechar reais
 - [x] F7 Tocadas recentemente (sem repetidas, coluna "Played") e Mais ouvidas (faixas e artistas, chips de período); prateleira "Your top tracks" na Home; src/feed.rs (2026-12-05)
 - [x] F6b "Show all": grade cheia para prateleiras da Home, busca e discografia; colunas = largura/180 (src/grid.rs); hook GODRIFY_VIEW=showall:artist:<id>:<chip> (2026-12-05)
 - [x] F6 Discografia: chips Populares/Álbuns/Singles e EPs/Compilações; Populares sem edições repetidas; paginação 10x6 (2026-12-05). EP = single com 4+ faixas (palpite)
