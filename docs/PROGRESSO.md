@@ -8,6 +8,7 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - Referência visual e medidas: `../godrify-ref/` (fora do repo, nunca commitar). Só medidas e cores, nunca código, CSS ou assets do Spotify.
 - Stealth sempre (ver CLAUDE.md). Uma instância do app por vez. Antes de rodar: `Get-Process godrify | Stop-Process -Force` (a porta 8888 fica presa).
 - Screenshot: `$env:GODRIFY_SNAPSHOT="<png>"` + stealth-run -Desktop; o app salva e sai (saída 1356x1200 no desktop oculto).
+- Tamanho do screenshot: no -Desktop a janela fica 904x900 lógicos (escala 1.5, PNG 1356 px), GODRIFY_SIZE só muda a altura. Comparar medidas sabendo disso.
 - Vista no screenshot: `$env:GODRIFY_VIEW="liked"` (ou `album:<id>`, `playlist:<id>`, `artist:<id>`) abre essa vista logo após o início, antes do print (`open_test_view`, src/main.rs).
 - Conferência cruzada: `~/.claude/scripts/verify.ps1 -Requirements "..." -Repo . -GateOutput "..."` ANTES do commit (lê `git diff HEAD`).
 - Gate: build oculto passa, screenshot por PrintWindow comparado com a referência, revisor sem contexto aprova.
@@ -20,11 +21,11 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 ## Fila (prioridade de cima para baixo)
 - [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
-- [ ] F6b "Mostrar tudo": vista em grade para prateleiras (Home, busca, discografia); hoje uma linha só e o resto fica inalcançável (M)
 - [ ] F7 Vista "Tocadas recentemente" e "Mais ouvidas" completas (S)
 - [ ] F8 Mini player / janela compacta (M)
 
 ## Feito
+- [x] F6b "Show all": grade cheia para prateleiras da Home, busca e discografia; colunas = largura/180 (src/grid.rs); hook GODRIFY_VIEW=showall:artist:<id>:<chip> (2026-12-05)
 - [x] F6 Discografia: chips Populares/Álbuns/Singles e EPs/Compilações; Populares sem edições repetidas; paginação 10x6 (2026-12-05). EP = single com 4+ faixas (palpite)
 - [x] F5 Painel "Tocando agora": capa, artista (seguidores, sem bio/ouvintes mensais: fora da API), próximos 3 da fila; hook GODRIFY_RIGHTPANEL=1|seed (2026-12-05). Falta: ver com música tocando
 - [x] F4 Biblioteca: chips Playlists/Álbuns, busca, ordenar (Recentes/A-Z/Criador), álbuns salvos; src/library.rs com testes (2026-12-05). Fora: chip Artistas (escopo user-follow-read), "Adicionados recentemente", grade
