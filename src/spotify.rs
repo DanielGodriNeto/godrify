@@ -290,6 +290,45 @@ pub fn search(sp: &AuthCodePkceSpotify, query: &str) -> Result<Vec<TrackRow>, St
     Ok(page.items.into_iter().filter_map(row_from_track).collect())
 }
 
+/// Resultado da busca por categoria.
+#[derive(Default)]
+pub struct SearchData {
+    pub tracks: Vec<TrackRow>,
+    pub artists: Vec<ArtistRow>,
+    pub albums: Vec<AlbumRow>,
+    pub playlists: Vec<PlaylistRow>,
+}
+
+/// Busca faixas, artistas, albuns e playlists numa unica chamada (10 de cada).
+pub fn search_all(sp: &AuthCodePkceSpotify, query: &str) -> Result<SearchData, String> {
+    let v = get_json(sp, "search", &[("q", query), ("type", "track,artist,album,playlist"), ("limit", "10")])?;
+    Ok(parse_search(&v))
+}
+
+fn items_of<'a, T>(v: &'a serde_json::Value, key: &str, f: impl Fn(&'a serde_json::Value) -> Option<T>) -> Vec<T> {
+    // A API devolve `null` no lugar de itens indisponiveis (comum em playlists): filter_map os descarta.
+    v[key]["items"].as_array().into_iter().flatten().filter_map(f).collect()
+}
+
+fn playlist_from_json(p: &serde_json::Value) -> Option<PlaylistRow> {
+    Some(PlaylistRow {
+        id: p["id"].as_str()?.to_owned(),
+        name: p["name"].as_str()?.to_owned(),
+        owner: p["owner"]["display_name"].as_str().or_else(|| p["owner"]["id"].as_str()).unwrap_or_default().to_owned(),
+        cover_url: pick_large(json_images(&p["images"])),
+        total: p["items"]["total"].as_u64().or_else(|| p["tracks"]["total"].as_u64()).unwrap_or(0) as u32,
+    })
+}
+
+fn parse_search(v: &serde_json::Value) -> SearchData {
+    SearchData {
+        tracks: items_of(v, "tracks", row_from_json),
+        artists: items_of(v, "artists", artist_from_json),
+        albums: items_of(v, "albums", album_from_json),
+        playlists: items_of(v, "playlists", playlist_from_json),
+    }
+}
+
 /// Dispositivo do app oficial: o ativo, senao o primeiro computador.
 pub fn device_id(sp: &AuthCodePkceSpotify) -> Option<String> {
     let devices = sp.device().ok()?;
@@ -474,15 +513,11 @@ pub fn recently_played(sp: &AuthCodePkceSpotify) -> Result<Vec<TrackRow>, String
 /// Artistas mais ouvidos do usuario.
 pub fn top_artists(sp: &AuthCodePkceSpotify) -> Result<Vec<ArtistRow>, String> {
     let v = get_json(sp, "me/top/artists", &[("limit", "20")])?;
-    let rows = v["items"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|a| {
-            Some(ArtistRow { id: a["id"].as_str()?.to_owned(), name: a["name"].as_str()?.to_owned(), cover_url: pick_large(json_images(&a["images"])) })
-        })
-        .collect();
-    Ok(rows)
+    Ok(v["items"].as_array().into_iter().flatten().filter_map(artist_from_json).collect())
+}
+
+fn artist_from_json(a: &serde_json::Value) -> Option<ArtistRow> {
+    Some(ArtistRow { id: a["id"].as_str()?.to_owned(), name: a["name"].as_str()?.to_owned(), cover_url: pick_large(json_images(&a["images"])) })
 }
 
 fn year_of(v: &serde_json::Value) -> String {
@@ -537,18 +572,42 @@ pub fn artist_top_tracks(sp: &AuthCodePkceSpotify, id: &str, name: &str) -> Vec<
 
 pub fn artist_albums(sp: &AuthCodePkceSpotify, id: &str) -> Vec<AlbumRow> {
     let v = get_json(sp, &format!("artists/{id}/albums"), &[("include_groups", "album,single"), ("limit", "10")]).unwrap_or_default();
-    v["items"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|a| {
-            Some(AlbumRow {
-                id: a["id"].as_str()?.to_owned(),
-                name: a["name"].as_str()?.to_owned(),
-                year: year_of(a),
-                kind: a["album_type"].as_str().unwrap_or("album").to_owned(),
-                cover_url: pick_large(json_images(&a["images"])),
-            })
-        })
-        .collect()
+    v["items"].as_array().into_iter().flatten().filter_map(album_from_json).collect()
+}
+
+fn album_from_json(a: &serde_json::Value) -> Option<AlbumRow> {
+    Some(AlbumRow {
+        id: a["id"].as_str()?.to_owned(),
+        name: a["name"].as_str()?.to_owned(),
+        year: year_of(a),
+        kind: a["album_type"].as_str().unwrap_or("album").to_owned(),
+        cover_url: pick_large(json_images(&a["images"])),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parse_search_maps_each_category_and_skips_nulls() {
+        let v = json!({
+            "tracks": { "items": [{ "name": "Song", "uri": "spotify:track:1", "artists": [{ "name": "A", "id": "a1" }], "album": { "name": "Alb", "id": "b1", "images": [] }, "duration_ms": 1000 }] },
+            "artists": { "items": [{ "id": "a1", "name": "A", "images": [{ "url": "u", "width": 640 }] }, null] },
+            "albums": { "items": [{ "id": "b1", "name": "Alb", "release_date": "2020-05-01", "album_type": "single", "images": [] }] },
+            "playlists": { "items": [null, { "id": "p1", "name": "Mix", "owner": { "id": "o1", "display_name": "Owner" }, "images": [], "items": { "total": 7 } }] }
+        });
+        let d = parse_search(&v);
+        assert_eq!(d.tracks.len(), 1);
+        assert_eq!((d.artists.len(), d.artists[0].cover_url.as_str()), (1, "u"));
+        assert_eq!((d.albums[0].year.as_str(), d.albums[0].kind.as_str()), ("2020", "single"));
+        assert_eq!((d.playlists.len(), d.playlists[0].owner.as_str(), d.playlists[0].total), (1, "Owner", 7));
+    }
+
+    #[test]
+    fn parse_search_tolerates_missing_categories() {
+        let d = parse_search(&json!({}));
+        assert!(d.tracks.is_empty() && d.artists.is_empty() && d.albums.is_empty() && d.playlists.is_empty());
+    }
 }

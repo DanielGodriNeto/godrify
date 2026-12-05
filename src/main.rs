@@ -107,6 +107,10 @@ thread_local! {
     static ARTISTS: Indexed<CardItem> = Indexed::default();
     static POPULAR: Indexed<TrackItem> = Indexed::default();
     static DISCO: Indexed<CardItem> = Indexed::default();
+    static FOUND_ARTISTS: Indexed<CardItem> = Indexed::default();
+    static FOUND_ALBUMS: Indexed<CardItem> = Indexed::default();
+    static FOUND_PLAYLISTS: Indexed<CardItem> = Indexed::default();
+    static SEARCH_SHELVES: Rc<VecModel<Shelf>> = Rc::default();
     /// Cor de destaque de cada capa ja decodificada (url -> cor), para os cabecalhos.
     static COLORS: RefCell<HashMap<String, Color>> = RefCell::default();
     static HISTORY: RefCell<History> = RefCell::new(History { pages: vec![("home".into(), String::new())], pos: 0 });
@@ -160,6 +164,7 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_shelves(ModelRc::from(SHELVES.with(Rc::clone)));
     app.set_popular(ModelRc::from(POPULAR.with(|m| m.model.clone())));
     app.set_discography(ModelRc::from(DISCO.with(|m| m.model.clone())));
+    app.set_search_shelves(ModelRc::from(SEARCH_SHELVES.with(Rc::clone)));
     app.set_menu_items(ModelRc::from(MENU.with(Rc::clone)));
     app.set_devices(ModelRc::from(DEVICES.with(Rc::clone)));
     app.set_greeting(greeting().into());
@@ -288,10 +293,15 @@ fn press_combo(window: &slint::Window, combo: &str) {
     }
 }
 
-/// GODRIFY_VIEW=liked | album:<id> | playlist:<id> | artist:<id>: abre a vista pelo mesmo caminho da UI.
+/// GODRIFY_VIEW=liked | album:<id> | playlist:<id> | artist:<id> | search:<texto>: abre a vista pelo mesmo caminho da UI.
 fn open_test_view(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     let Ok(view) = std::env::var("GODRIFY_VIEW") else { return };
     let page = match view.split_once(':') {
+        Some(("search", q)) => {
+            app.set_search_query(q.into());
+            app.invoke_search(q.into());
+            return app.set_view("search".into());
+        }
         None if view == "liked" => ("library", "liked"),
         Some(("playlist", id)) => ("library", id),
         Some((kind @ ("album" | "artist"), id)) => (kind, id),
@@ -655,7 +665,7 @@ fn handle_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, co
             Ok(())
         }
         Cmd::Search(q) => {
-            run_search(sp, ui, q);
+            run_search(sp, ui, covers, q);
             Ok(())
         }
         Cmd::Queue => {
@@ -840,6 +850,9 @@ fn apply_cover(app: &App, url: &str, img: Image, color: Color) {
     }
     POPULAR.with(|m| m.apply(url, &img));
     DISCO.with(|m| m.apply(url, &img));
+    FOUND_ARTISTS.with(|m| m.apply(url, &img));
+    FOUND_ALBUMS.with(|m| m.apply(url, &img));
+    FOUND_PLAYLISTS.with(|m| m.apply(url, &img));
     TRACKS.with(|m| m.apply(url, &img));
     QUEUE.with(|m| m.apply(url, &img));
     PLAYLISTS.with(|m| m.apply(url, &img));
@@ -1004,29 +1017,42 @@ fn to_items(rows: Vec<spotify::TrackRow>, liked: bool) -> Vec<TrackItem> {
         .collect()
 }
 
-fn run_search(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, query: String) {
+fn run_search(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, query: String) {
     let q = query.trim().to_owned();
     if q.is_empty() {
-        let _ = ui.upgrade_in_event_loop(|app| {
-            app.set_search_results(ModelRc::from(Rc::new(VecModel::<TrackItem>::default())));
-            app.set_search_status("".into());
-        });
+        let _ = ui.upgrade_in_event_loop(|app| show_search(&app, spotify::SearchData::default(), String::new()));
         return;
     }
-    let result = spotify::search(sp, &q);
+    let result = spotify::search_all(sp, &q);
+    let covers = covers.clone();
     let _ = ui.upgrade_in_event_loop(move |app| {
         // Ignora resposta velha se o usuario ja digitou outra coisa.
         if app.get_search_query().trim() != q {
             return;
         }
-        let (items, msg) = match result {
-            Ok(rows) if rows.is_empty() => (Vec::new(), format!("No results found for \"{q}\"")),
-            Ok(rows) => (to_items(rows, false), String::new()),
-            Err(e) => (Vec::new(), format!("Search failed: {e}")),
+        let (data, msg) = match result {
+            Ok(d) if d.tracks.is_empty() && d.artists.is_empty() && d.albums.is_empty() && d.playlists.is_empty() => {
+                (d, format!("No results found for \"{q}\""))
+            }
+            Ok(d) => (d, String::new()),
+            Err(e) => (spotify::SearchData::default(), format!("Search failed: {e}")),
         };
-        app.set_search_results(ModelRc::from(Rc::new(VecModel::from(items))));
-        app.set_search_status(msg.into());
+        let cards = data.artists.iter().map(|a| &a.cover_url).chain(data.albums.iter().map(|a| &a.cover_url)).chain(data.playlists.iter().map(|p| &p.cover_url));
+        cards.for_each(|u| covers.request(u));
+        show_search(&app, data, msg);
     });
+}
+
+fn show_search(app: &App, data: spotify::SearchData, msg: String) {
+    let artists = data.artists.into_iter().map(|a| CardItem { id: a.id.into(), kind: "artist".into(), title: a.name.into(), subtitle: "Artist".into(), cover_url: a.cover_url.into(), ..Default::default() });
+    let playlists = data.playlists.into_iter().map(|p| CardItem { id: p.id.into(), kind: "playlist".into(), title: p.name.into(), subtitle: format!("By {}", p.owner).into(), cover_url: p.cover_url.into(), ..Default::default() });
+    FOUND_ARTISTS.with(|m| m.reset(artists.collect()));
+    FOUND_ALBUMS.with(|m| m.reset(data.albums.into_iter().map(album_card).collect()));
+    FOUND_PLAYLISTS.with(|m| m.reset(playlists.collect()));
+    let shelves = [shelf_of("Artists", &FOUND_ARTISTS), shelf_of("Albums", &FOUND_ALBUMS), shelf_of("Playlists", &FOUND_PLAYLISTS)];
+    SEARCH_SHELVES.with(|m| m.set_vec(shelves.into_iter().flatten().collect::<Vec<_>>()));
+    app.set_search_results(ModelRc::from(Rc::new(VecModel::from(to_items(data.tracks, false)))));
+    app.set_search_status(msg.into());
 }
 
 fn set_status(ui: &slint::Weak<App>, msg: String) {
@@ -1055,15 +1081,17 @@ fn playlist_card(p: &PlaylistItem) -> CardItem {
     }
 }
 
+/// Prateleira com os cards do modelo, ou nada se estiver vazio.
+fn shelf_of(title: &str, ix: &'static std::thread::LocalKey<Indexed<CardItem>>) -> Option<Shelf> {
+    ix.with(|m| (m.model.row_count() > 0).then(|| Shelf { title: title.into(), items: ModelRc::from(m.model.clone()) }))
+}
+
 /// Atalhos (Liked Songs + 7 primeiras playlists) e prateleiras que tem conteudo.
 fn refresh_home() {
     let liked = CardItem { id: "liked".into(), kind: "liked".into(), title: "Liked Songs".into(), subtitle: "Playlist".into(), ..Default::default() };
     let first = PLAYLIST_CARDS.with(|m| m.model.iter().take(7).collect::<Vec<_>>());
     SHORTCUTS.with(|m| m.reset(std::iter::once(liked).chain(first).collect()));
-    let shelf = |title: &str, ix: &'static std::thread::LocalKey<Indexed<CardItem>>| {
-        ix.with(|m| (m.model.row_count() > 0).then(|| Shelf { title: title.into(), items: ModelRc::from(m.model.clone()) }))
-    };
-    let shelves = [shelf("Recently played", &RECENT), shelf("Your playlists", &PLAYLIST_CARDS), shelf("Your top artists", &ARTISTS)];
+    let shelves = [shelf_of("Recently played", &RECENT), shelf_of("Your playlists", &PLAYLIST_CARDS), shelf_of("Your top artists", &ARTISTS)];
     SHELVES.with(|m| m.set_vec(shelves.into_iter().flatten().collect::<Vec<_>>()));
 }
 

@@ -1,7 +1,8 @@
 import { Theme } from "theme.slint";
-import { ListView } from "std-widgets.slint";
 import { Panel } from "panel.slint";
 import { TrackItem } from "tracklist.slint";
+import { Shelf, ShelfSection } from "home.slint";
+import { Chip } from "shared.slint";
 
 component SongRow inherits Rectangle {
     in property <TrackItem> track;
@@ -24,35 +25,79 @@ component SongRow inherits Rectangle {
 
 export component SearchView inherits Panel {
     in property <[TrackItem]> results;
+    in property <[Shelf]> shelves;
     in property <string> status;
     in property <string> query;
     callback play-track(string);
+    callback open(string, string);
+    callback play(string, string);
+    // "All" ou o titulo de uma categoria ("Songs", "Artists", "Albums", "Playlists").
+    property <string> filter: "All";
+    changed query => { root.filter = "All"; }
+    property <bool> show-songs: root.filter == "All" || root.filter == "Songs";
     VerticalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        Text {
-            height: 64px;
-            text: @tr("Songs");
-            color: Theme.text;
-            font-size: 24px;
-            font-weight: 700;
-            vertical-alignment: center;
-        }
         if root.query == "" : Text {
-            height: 40px;
-            text: @tr("Search for songs by title or artist.");
+            height: 64px;
+            text: @tr("Search for songs, artists, albums or playlists.");
             color: Theme.subdued;
             font-size: 14px;
+            vertical-alignment: center;
         }
         if root.query != "" && root.status != "" : VerticalLayout {
             height: 64px;
             Text { text: root.status; color: Theme.text; font-size: 16px; font-weight: 700; overflow: elide; }
             Text { text: @tr("Please make sure your words are spelled correctly, or use fewer or different keywords."); color: Theme.subdued; font-size: 14px; overflow: elide; }
         }
-        ListView {
-            for t in root.results : SongRow {
-                track: t;
-                clicked => { root.play-track(t.uri); }
+        if root.query != "" && root.status == "" : HorizontalLayout {
+            height: 56px;
+            padding-top: 12px;
+            spacing: 8px;
+            alignment: start;
+            for label in ["All", "Songs", "Artists", "Albums", "Playlists"] : Chip {
+                label: label;
+                selected: root.filter == label;
+                clicked => { root.filter = label; }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                    width: parent.width;
+                    spacing: 0px;
+                    if root.show-songs && root.results.length > 0 : Text {
+                        height: 32px;
+                        text: @tr("Songs");
+                        color: Theme.text;
+                        font-size: 22px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    if root.show-songs : VerticalLayout {
+                        padding-top: 8px;
+                        padding-bottom: 16px;
+                        for t[i] in root.results : SongRow {
+                            // Em "All" so as 4 primeiras, como no app oficial; em "Songs" todas.
+                            visible: root.filter == "Songs" || i < 4;
+                            height: self.visible ? 56px : 0px;
+                            track: t;
+                            clicked => { root.play-track(t.uri); }
+                        }
+                    }
+                    for shelf in root.shelves : ShelfSection {
+                        visible: root.filter == "All" || root.filter == shelf.title;
+                        height: self.visible ? self.preferred-height : 0px;
+                        shelf: shelf;
+                        padding-bottom: 16px;
+                        item-open(id, kind) => { root.open(id, kind); }
+                        item-play(id, kind) => { root.play(id, kind); }
+                    }
+                }
             }
         }
     }

@@ -56,6 +56,7 @@ export component App inherits Window {
     in-out property <string> artist-status;
     in-out property <[TrackItem]> popular;
     in-out property <[CardItem]> discography;
+    in-out property <[Shelf]> search-shelves;
     in-out property <string> greeting;
     in-out property <[CardItem]> shortcuts;
     in-out property <[Shelf]> shelves;
@@ -92,6 +93,25 @@ export component App inherits Window {
     property <length> menu-x;
     property <length> menu-y;
     property <length> menu-h: root.menu-items.length * 40px + 8px;
+
+    // Clique num card (home e busca): abre a vista do item.
+    function open-card(id: string, kind: string) {
+        if (kind == "track") {
+            root.play-track(id);
+        } else if (kind == "playlist" || kind == "liked") {
+            root.navigate("library", id);
+        } else if (kind == "artist" || kind == "album") {
+            root.navigate(kind, id);
+        }
+    }
+
+    // Botao play de um card: toca o contexto.
+    function play-card(id: string, kind: string) {
+        if (kind == "playlist") { root.play-playlist(id); }
+        else if (kind == "track") { root.play-track(id); }
+        else if (kind == "album" || kind == "artist") { root.play-context("spotify:" + kind + ":" + id); }
+        else if (kind == "liked") { root.navigate("library", id); }
+    }
 
     // Abre o menu de contexto perto de (x, y), sem sair da janela.
     function show-menu(x: length, y: length) {
@@ -168,21 +188,8 @@ export component App inherits Window {
                     greeting: root.greeting;
                     shortcuts: root.shortcuts;
                     shelves: root.shelves;
-                    open(id, kind) => {
-                        if (kind == "track") {
-                            root.play-track(id);
-                        } else if (kind == "playlist" || kind == "liked") {
-                            root.navigate("library", id);
-                        } else if (kind == "artist" || kind == "album") {
-                            root.navigate(kind, id);
-                        }
-                    }
-                    play(id, kind) => {
-                        if (kind == "playlist") { root.play-playlist(id); }
-                        else if (kind == "track") { root.play-track(id); }
-                        else if (kind == "album" || kind == "artist") { root.play-context("spotify:" + kind + ":" + id); }
-                        else if (kind == "liked") { root.navigate("library", id); }
-                    }
+                    open(id, kind) => { root.open-card(id, kind); }
+                    play(id, kind) => { root.play-card(id, kind); }
                 }
                 if root.view == "library" || root.view == "album" : TrackList {
                     tracks: root.tracks;
@@ -224,6 +231,9 @@ export component App inherits Window {
                     status: root.search-status;
                     query: root.search-query;
                     play-track(uri) => { root.play-track(uri); }
+                    shelves: root.search-shelves;
+                    open(id, kind) => { root.open-card(id, kind); }
+                    play(id, kind) => { root.play-card(id, kind); }
                 }
             }
             if root.queue-open : RightPanel {
