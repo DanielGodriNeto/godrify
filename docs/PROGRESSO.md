@@ -24,10 +24,10 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 
 - [ ] Fix: álbum só carrega 50 faixas; com mais, "N songs, X min" fica errado (usar tracks.total ou paginar) (S)
 - [ ] F13 Biblioteca: sidebar recolhida (~72px) e modos lista/compacto/grade (F4 deixou a grade de fora) (M)
-- [ ] F14 Player em tela cheia: capa grande, cor dominante já existente, controles e fila curta; só UI mais play/seek (M)
 - [ ] F16 Podcasts: chip "Shows" na biblioteca (GET /me/shows, user-library-read) + página do show com episódios e tocar episódio (L)
 
 ## Feito
+- [x] F14 Player em tela cheia (overlay na janela, não fullscreen do SO): cor da capa, capa grande, título, "Playing from", controles, progresso, volume; Esc/minimizar fecham; hook GODRIFY_FULLSCREEN=1 (0ca885e, 2026-12-05). Falta: cliques reais; Esc depende do foco
 - [x] F15 Modal "Keyboard shortcuts" (Ctrl+/, Esc/×/fundo fecham, atalhos globais bloqueados enquanto aberto); lista única em ui/shortcuts.slint (9fed96f, 2026-12-05). Falta: Ctrl+/ em teclado ABNT2
 - [x] F12 Álbum: rodapé com data longa e copyright, "N songs, X min Y sec"; artista: chip "Appears on" buscado só ao clicar (2 páginas); hook GODRIFY_LISTSCROLL (0a43949, 2026-12-05). Falta: ver Appears on com dados reais (API deu 429)
 - [x] Fix: capas na lista Songs da busca (SongRow não tinha Image; capas agora pedidas e aplicadas) (ce9dd87, 2026-12-05)
