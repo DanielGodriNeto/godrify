@@ -1,5 +1,5 @@
 //! Podcasts: parse de shows e episodios da Web API, rotulos de duracao e descricao.
-use crate::spotify::{PlaylistRow, TrackRow, json_images, long_date, pick_large};
+use crate::spotify::{PlaylistRow, TrackRow, json_images, long_date, pick_cover, pick_large};
 use serde_json::Value;
 
 /// Descricao longa demais nao cabe no rodape da pagina do show.
@@ -34,6 +34,26 @@ pub fn episode_row(v: &Value, show: &str) -> Option<TrackRow> {
         date: long_date(v["release_date"].as_str().unwrap_or_default()),
         ..Default::default()
     })
+}
+
+/// Episodio tocando agora: `artist` leva o nome do show; a capa e a do episodio, ou a do show se faltar.
+pub fn playing_episode_row(
+    id: &str,
+    title: &str,
+    show: &str,
+    images: Vec<(String, u32)>,
+    show_images: Vec<(String, u32)>,
+    duration_ms: u64,
+) -> TrackRow {
+    let images = if images.is_empty() { show_images } else { images };
+    TrackRow {
+        title: title.to_owned(),
+        artist: show.to_owned(),
+        uri: format!("spotify:episode:{id}"),
+        duration_ms,
+        cover_url: pick_cover(images.into_iter()),
+        ..Default::default()
+    }
 }
 
 /// Episodios de uma pagina (`items`); a API as vezes manda itens nulos.
@@ -147,5 +167,15 @@ mod tests {
         let page = json!({"total": 120, "items": items});
         assert_eq!(crate::spotify::next_track_offset(&page, 0), Some(50));
         assert_eq!(crate::spotify::next_track_offset(&page, 100), None);
+    }
+
+    #[test]
+    fn playing_episode_fills_uri_show_and_cover() {
+        let ep = vec![("big".to_owned(), 640), ("small".to_owned(), 64)];
+        let show = vec![("show".to_owned(), 64)];
+        let row = playing_episode_row("e1", "Title", "The Show", ep, show.clone(), 5);
+        assert_eq!((row.uri.as_str(), row.artist.as_str(), row.cover_url.as_str()), ("spotify:episode:e1", "The Show", "small"));
+        let row = playing_episode_row("e1", "Title", "The Show", vec![], show, 5);
+        assert_eq!(row.cover_url, "show");
     }
 }

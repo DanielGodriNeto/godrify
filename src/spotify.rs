@@ -274,7 +274,7 @@ fn pick_min(images: impl Iterator<Item = (String, u32)>, min_w: u32) -> String {
 }
 
 /// Capa pequena (linhas de lista).
-fn pick_cover(images: impl Iterator<Item = (String, u32)>) -> String {
+pub fn pick_cover(images: impl Iterator<Item = (String, u32)>) -> String {
     pick_min(images, 64)
 }
 
@@ -326,7 +326,10 @@ fn row_from_json(v: &serde_json::Value) -> Option<TrackRow> {
 fn row_from_item(item: PlayableItem) -> Option<TrackRow> {
     match item {
         PlayableItem::Track(t) => row_from_track(t),
-        PlayableItem::Episode(e) => Some(TrackRow { title: e.name, ..Default::default() }),
+        PlayableItem::Episode(e) => {
+            let imgs = |v: &[Image]| v.iter().map(|i| (i.url.clone(), i.width.unwrap_or(0))).collect();
+            Some(podcast::playing_episode_row(&e.id.id(), &e.name, &e.show.name, imgs(&e.images), imgs(&e.show.images), e.duration.num_milliseconds().max(0) as u64))
+        }
         PlayableItem::Unknown(v) => row_from_json(&v),
     }
 }

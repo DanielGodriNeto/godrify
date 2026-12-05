@@ -516,7 +516,7 @@ fn wire_controls(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) {
     app.on_toggle_like(move || {
         let Some(app) = w.upgrade() else { return };
         let uri = app.get_playing_uri().to_string();
-        if uri.is_empty() { return; }
+        if uri.is_empty() || uri.starts_with("spotify:episode:") { return; }
         hold();
         let like = !app.get_now_liked();
         app.set_now_liked(like);
@@ -990,7 +990,8 @@ fn handle_cmd(sp: &Arc<rspotify::AuthCodePkceSpotify>, ui: &slint::Weak<App>, co
         Cmd::Repeat(m) => spotify::set_repeat(sp, m),
         Cmd::Devices => load_devices(sp, ui),
         Cmd::CheckLiked(uri) => {
-            if let Some(liked) = spotify::is_liked(sp, &uri) {
+            let liked = if uri.starts_with("spotify:episode:") { None } else { spotify::is_liked(sp, &uri) };
+            if let Some(liked) = liked {
                 let _ = ui.upgrade_in_event_loop(move |_| mark_menu_liked(&uri, liked));
             }
             Ok(())
@@ -1432,7 +1433,7 @@ fn load_feed(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: 
 fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, id: &str, epoch: u64) {
     let album = match spotify::album(sp, id, || LOAD_GEN.load(Ordering::Relaxed) != epoch) {
         Ok(a) => a,
-        Err(e) => return set_status(ui, format!("Couldn't load album: {e}")),
+        Err(e) => return set_status_if_current(ui, epoch, format!("Couldn't load album: {e}")),
     };
     let covers = covers.clone();
     let _ = ui.upgrade_in_event_loop(move |app| {
@@ -1456,7 +1457,7 @@ fn load_album(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers:
 fn load_show(sp: &rspotify::AuthCodePkceSpotify, ui: &slint::Weak<App>, covers: &Covers, id: &str, epoch: u64) {
     let show = match spotify::show(sp, id, || LOAD_GEN.load(Ordering::Relaxed) != epoch) {
         Ok(s) => s,
-        Err(e) => return set_status(ui, format!("Couldn't load podcast: {e}")),
+        Err(e) => return set_status_if_current(ui, epoch, format!("Couldn't load podcast: {e}")),
     };
     let covers = covers.clone();
     let _ = ui.upgrade_in_event_loop(move |app| {
@@ -1768,6 +1769,13 @@ fn wire_recents(app: &App, covers: &Covers) {
         RECENT_LIST.with(|l| l.borrow_mut().clear());
         persist_recents();
         refresh_recents(&c);
+    });
+}
+
+/// Como `set_status`, mas descarta a mensagem se o usuario ja foi para outra vista (LOAD_GEN).
+fn set_status_if_current(ui: &slint::Weak<App>, epoch: u64, msg: String) {
+    let _ = ui.upgrade_in_event_loop(move |app| {
+        if LOAD_GEN.load(Ordering::Relaxed) == epoch { app.set_status(msg.into()); }
     });
 }
 
