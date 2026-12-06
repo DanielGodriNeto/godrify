@@ -19,10 +19,10 @@ um subagente implementa, outro revisa, commit, marcar `[x]` com o hash e a data.
 - Login: imprime a URL no stderr (`src/spotify.rs:138`); o app oficial toca o áudio, Godrify controla via Web API.
 
 ## Fila (prioridade de cima para baixo)
-- [ ] Verificar ponta a ponta: curtidas listam, tocar via Web API, barra atualiza (depois do hook de snapshot)
 - [ ] Checar visualmente os itens [H] da SPEC (sidebar, painel direito, fundo da sidebar #121212 vs #000) contra o app oficial
 
 ## Feito
+- [x] Ponta a ponta com API real (2026-12-06, ok do usuário): curtidas listam (121), tocar pela lista via Web API reinicia a faixa, barra mostra título/artista/capa/pause/progresso; estado anterior restaurado; hook GODRIFY_PLAYTEST=liked (fccbdee). Falta: tocar uma faixa diferente da atual; 429 no poll de now_playing é engolido
 - [x] Artista: barra de ações 56+12/24 (tokens do tema), banner responsivo com GridMath.header-height; hook GODRIFY_VIEW=artist:seed com DRYRUN (3b5d2c5, 2026-12-05). SPEC esgotada para itens possíveis offline sem escopos novos
 - [x] Home: padding do card 12->16, espaço vertical entre prateleiras 32->24 (horizontal e gap 8 já certos); volume: tooltip NN% acima do knob com fade .1s/.4s; hook GODRIFY_HOMESEED com DRYRUN (235942f, 2026-12-05). Falta: tooltip só aparece com hover real; card grande (20) não existe
 - [x] Cabeçalho de entidade responsivo (altura 186-336, capa 128-232, margem 16-24, linear entre 600 e 1024 px, piso capa+margem+48; src/header.rs) e grade da biblioteca 4/2/1 colunas com padding 16/24; hook GODRIFY_VIEW=album:seed com DRYRUN (0608d02, 2026-12-05). Falta: cabeçalho estreito não fotografado; grade só chega a 2 colunas porque a sidebar não alarga
