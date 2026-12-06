@@ -286,6 +286,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let _snapshot = snapshot_hook(&app, &tx);
     let _mini = mini_hook(&app);
     let _keys = keys_hook(&app);
+    let _playtest = playtest_ui(&app);
     // Fechar a janela principal encerra o app mesmo com o mini player aberto.
     app.window().on_close_requested(|| {
         let _ = slint::quit_event_loop();
@@ -337,6 +338,49 @@ fn snapshot_hook(app: &App, tx: &std::sync::mpsc::Sender<Cmd>) -> Option<Timer> 
         let _ = slint::quit_event_loop();
     });
     Some(timer)
+}
+
+/// GODRIFY_PLAYTEST=liked (API real): toca a 1a faixa da Liked pelo caminho normal da UI (`play-from-list`).
+fn playtest_ui(app: &App) -> Option<Timer> {
+    if std::env::var("GODRIFY_PLAYTEST").ok()? != "liked" { return None; }
+    let weak = app.as_weak();
+    let mut done = false;
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
+        let Some(app) = weak.upgrade() else { return };
+        let first = TRACKS.with(|m| m.model.iter().next().map(|t| t.uri));
+        let Some(uri) = first.filter(|_| !done) else { return };
+        done = true;
+        eprintln!("PLAYTEST play_from_list {uri}");
+        app.invoke_play_from_list(uri);
+    });
+    Some(timer)
+}
+
+/// GODRIFY_PLAYTEST (API real, no login do worker). `liked`: loga o que toca antes de qualquer comando.
+/// `restore|<contexto>|<uri>|<ms>|<tocando>`: devolve esse estado (uri vazio = so pausa).
+fn playtest_worker(sp: &rspotify::AuthCodePkceSpotify) {
+    let Ok(mode) = std::env::var("GODRIFY_PLAYTEST") else { return };
+    let dev = spotify::device_id(sp);
+    match mode.split('|').collect::<Vec<_>>()[..] {
+        ["liked"] => match spotify::now_playing(sp) {
+            Some(n) => eprintln!("PLAYTEST before uri={} ctx={} pos_ms={} playing={} device={}", n.row.uri, n.context_uri, n.position_ms, n.playing, dev.is_some()),
+            None => eprintln!("PLAYTEST before nothing device={}", dev.is_some()),
+        },
+        ["restore", ctx, uri, pos, playing] => {
+            let by_context = matches!(ctx.split(':').nth(1), Some("album" | "playlist" | "artist"));
+            let started = match uri {
+                "" => Ok(()),
+                _ if by_context => spotify::play_context(sp, dev.as_deref(), ctx, Some(uri)),
+                _ => spotify::play_track(sp, dev.as_deref(), uri),
+            };
+            thread::sleep(Duration::from_millis(1500));
+            let sought = pos.parse().map_or(Ok(()), |ms| spotify::seek(sp, dev.as_deref(), ms));
+            let paused = if playing == "true" { Ok(()) } else { spotify::toggle(sp, dev.as_deref(), true) };
+            eprintln!("PLAYTEST restore play={started:?} seek={sought:?} pause={paused:?}");
+        }
+        _ => eprintln!("GODRIFY_PLAYTEST ignorado: {mode}"),
+    }
 }
 
 /// Gancho de teste: GODRIFY_KEYS="ctrl+right,space" injeta teclas na janela (em processo, nao no SO),
@@ -1091,6 +1135,7 @@ fn worker(ui: slint::Weak<App>, rx: std::sync::mpsc::Receiver<Cmd>, covers: Cove
         });
     }
 
+    playtest_worker(&sp);
     let mut st = WorkerState::default();
     let mut last_poll = Instant::now();
     let mut deadline = last_poll + POLL_IDLE;
@@ -1833,12 +1878,14 @@ fn wire_recents(app: &App, covers: &Covers) {
 
 /// Como `set_status`, mas descarta a mensagem se o usuario ja foi para outra vista (LOAD_GEN).
 fn set_status_if_current(ui: &slint::Weak<App>, epoch: u64, msg: String) {
+    eprintln!("status: {msg}");
     let _ = ui.upgrade_in_event_loop(move |app| {
         if LOAD_GEN.load(Ordering::Relaxed) == epoch { app.set_status(msg.into()); }
     });
 }
 
 fn set_status(ui: &slint::Weak<App>, msg: String) {
+    eprintln!("status: {msg}");
     let _ = ui.upgrade_in_event_loop(move |app| app.set_status(msg.into()));
 }
 

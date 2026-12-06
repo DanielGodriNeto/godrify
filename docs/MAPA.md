@@ -177,7 +177,7 @@ Todos em `main.rs`, só para teste. Rodar sempre oculto (ver CLAUDE.md).
 
 **Tamanho do snapshot:** a janela ocupa 1280x800 lógicos (padrão de `GODRIFY_SIZE`). No `-Desktop` o PNG sai com 1920x1200 (escala 1.5).
 
-**Tabela de ganchos.** Os 22 nomes `GODRIFY_*` encontrados em `main.rs`:
+**Tabela de ganchos.** Os 23 nomes `GODRIFY_*` encontrados em `main.rs`:
 
 | Variável | Valores | O que faz |
 |---|---|---|
@@ -203,8 +203,9 @@ Todos em `main.rs`, só para teste. Rodar sempre oculto (ver CLAUDE.md).
 | `GODRIFY_LIBVIEW` | `list`, `compact`, `grid` | Fixa o modo de visão da biblioteca. |
 | `GODRIFY_LIBCOLLAPSED` | `1` | Abre a biblioteca recolhida (72px). |
 | `GODRIFY_LIBSEED` | `1` | Enche a biblioteca com itens falsos (DRYRUN). |
+| `GODRIFY_PLAYTEST` | `liked` ou `restore\|<contexto>\|<uri>\|<ms>\|<tocando>` | API real, sem DRYRUN. `liked`: loga o que toca e toca a 1a Liked pela UI (`playtest_ui`, `playtest_worker`). `restore`: devolve o estado logado. |
 
-Sem lista de hooks sem explicação: todos os 22 foram lidos. `GODRIFY_FULLSCREEN` e `GODRIFY_DRYRUN` checam só se a variável existe, então o valor não importa.
+Sem lista de hooks sem explicação: todos os 23 foram lidos. `GODRIFY_FULLSCREEN` e `GODRIFY_DRYRUN` checam só se a variável existe, então o valor não importa.
 
 ### Cor do cabeçalho
 - `covers::dominant` `covers.rs:51`: miniatura 16x16, ignora preto/branco, limita luminosidade 0.25-0.4 e saturação.
